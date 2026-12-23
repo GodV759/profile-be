@@ -1,0 +1,17 @@
+.git
+.gitignore
+.gitattributes
+.claude
+CLAUDE.md
+AGENTS.md
+README.md
+node_modules
+dist
+coverage
+test
+*.tsbuildinfo
+*.log
+.env
+.env.*
+Dockerfile
+compose.yaml
