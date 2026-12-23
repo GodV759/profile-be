@@ -38,6 +38,8 @@ COPY --chown=node:node package.json prisma.config.ts ./
 COPY --chown=node:node prisma ./prisma
 COPY --chown=node:node --from=prod-deps /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/dist ./dist
+# Ảnh khi STORAGE_DRIVER=local (máy local, local-full). Gắn volume vào đây; production dùng R2.
+RUN mkdir /app/storage && chown node:node /app/storage
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

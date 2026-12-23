@@ -43,6 +43,12 @@ services:
       DATABASE_URL: postgres://profile:profile@db:5432/profile
       SITE_URL: http://localhost:3000
       API_INTERNAL_KEY: local-internal-key-change-me-0123456789
+      STORAGE_SIGNING_KEY: local-storage-signing-key-change-me-0123
+      # Trình duyệt gửi ảnh và đọc ảnh thẳng ở cổng 4000 (không qua Next).
+      UPLOAD_URL: http://localhost:4000/storage/originals
+      MEDIA_PUBLIC_URL: http://localhost:4000/files
+    volumes:
+      - storage:/app/storage
     env_file:
       - path: .env
         required: false
@@ -53,3 +59,4 @@ services:
 
 volumes:
   pgdata:
+  storage:

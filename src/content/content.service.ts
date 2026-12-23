@@ -2,6 +2,8 @@ import { BadRequestException, Injectable, InternalServerErrorException, Logger, 
 import { Prisma } from '../generated/prisma/client.js';
 import { validationErrors } from '../common/validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MediaService } from '../media/media.service.js';
+import type { PublicMedia } from '../media/media.schemas.js';
 import { RevalidateService } from '../revalidate/revalidate.service.js';
 import {
   CONTENT,
@@ -12,6 +14,7 @@ import {
   LOCALES,
   type Locale,
   localesOf,
+  mediaRefs,
   SHARED,
 } from './content.schemas.js';
 
@@ -21,6 +24,8 @@ export type PublishedContent<K extends ContentKey> = {
   fallback: boolean;
   publishedAt: string;
   content: ContentOf<K>;
+  /** Các ảnh mà `content` trỏ tới (trường `...MediaId`), theo id. Ảnh đã bị xoá thì không có. */
+  media: Record<string, PublicMedia>;
 };
 
 export type ContentEntry = {
@@ -39,6 +44,7 @@ export class ContentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly revalidator: RevalidateService,
+    private readonly media: MediaService,
   ) {}
 
   /** Bản đã đăng, ở `locale` nếu có, không thì ở ngôn ngữ còn lại. */
@@ -74,6 +80,15 @@ export class ContentService {
         message: 'Validation failed',
         errors: validationErrors(parsed.error.issues),
       });
+    }
+    const missing = new Set(await this.media.missing(mediaRefs(parsed.data).map((r) => r.id)));
+    if (missing.size) {
+      const errors = Object.fromEntries(
+        mediaRefs(parsed.data)
+          .filter((r) => missing.has(r.id))
+          .map((r) => [r.path, 'Ảnh không có hoặc chưa xử lý xong']),
+      );
+      throw new BadRequestException({ statusCode: 400, message: 'Validation failed', errors });
     }
     const draft = parsed.data as Prisma.InputJsonValue;
     const row = await this.prisma.siteContent.upsert({
@@ -124,11 +139,13 @@ export class ContentService {
         this.logger.error(`Nội dung "${key}/${wanted}" (${column}) không khớp schema: ${parsed.error.message}`);
         throw new InternalServerErrorException();
       }
+      const ids = [...new Set(mediaRefs(parsed.data).map((r) => r.id))];
       return {
         locale: wanted,
         fallback: CONTENT[key].localized && wanted !== locale,
         publishedAt: (row.publishedAt ?? row.updatedAt).toISOString(),
         content: parsed.data as ContentOf<K>,
+        media: await this.media.publicViews(ids, locale),
       };
     }
     throw new NotFoundException(`"${key}" chưa được đăng`);

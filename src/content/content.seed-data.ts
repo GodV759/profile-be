@@ -8,7 +8,7 @@ const intro = {
   vi: 'Xin chào, mình là Doanh (haladie), Frontend Web Developer. Hiện tại mình đã có 1.5 năm kinh nghiệm làm việc với nhiều dự án khác nhau và đây là dự án cá nhân của mình. Mục tiêu tiếp theo của mình là Fullstack Developer và xa hơn là Cloud.',
 };
 
-const song = { title: 'BAND4BAND', artist: 'Central Cee (feat. Lil Baby)' };
+const song = { title: 'BAND4BAND', artist: 'Central Cee (feat. Lil Baby)', coverMediaId: null };
 
 export const SEED = {
   home: {
@@ -94,6 +94,7 @@ export const SEED = {
       ],
       githubUrl: 'https://github.com/GodV759',
       stack: ['React', 'Next.js', 'TypeScript', 'Tailwind CSS', 'Framer Motion', 'Three.js'],
+      avatarMediaId: null,
     },
   },
 } satisfies {

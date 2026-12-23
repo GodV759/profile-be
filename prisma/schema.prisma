@@ -57,3 +57,45 @@ model SiteContent {
   @@id([key, locale])
   @@map("site_content")
 }
+
+enum MediaStatus {
+  /// Đã cấp URL upload, chờ trình duyệt gửi file gốc.
+  uploading
+  /// Đang tạo các cỡ ảnh.
+  processing
+  ready
+  /// Xử lý lỗi; ảnh gốc được giữ để xử lý lại.
+  failed
+
+  @@map("media_status")
+}
+
+/// Một ảnh trong thư viện. Ảnh gốc nằm ở disk `originals` (riêng tư) tới khi xử lý xong
+/// thì bị xoá; các cỡ ảnh WebP nằm ở disk `public`.
+model Media {
+  id                  String      @id @default(cuid(2))
+  status              MediaStatus @default(uploading)
+  /// Key của ảnh gốc ở disk `originals`; null sau khi xử lý xong và đã xoá ảnh gốc.
+  originalKey         String?     @unique @map("original_key")
+  /// Tên file lúc upload, chỉ để admin nhận ra ảnh.
+  filename            String
+  /// Loại và kích thước của ảnh gốc.
+  mime                String
+  bytes               Int
+  width               Int?
+  height              Int?
+  animated            Boolean     @default(false)
+  /// [{ width, height, key, bytes }], từ nhỏ tới lớn.
+  variants            Json?
+  blurDataUrl         String?     @map("blur_data_url")
+  /// { en?: string, vi?: string }
+  alt                 Json?
+  error               String?
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  processingStartedAt DateTime?   @map("processing_started_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([createdAt, id])
+  @@map("media")
+}

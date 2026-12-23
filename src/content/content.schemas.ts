@@ -1,6 +1,16 @@
 import { z } from 'zod';
 
 const text = (max: number) => z.string().trim().min(1, 'Không được để trống').max(max, `Tối đa ${max} ký tự`);
+/**
+ * Một ảnh trong thư viện (id của Media), hoặc null để dùng ảnh mặc định của frontend.
+ * Trường nào tên kết thúc bằng `MediaId` thì route công khai kèm dữ liệu ảnh trong `media`.
+ */
+const mediaId = z
+  .string()
+  .regex(/^[a-z0-9]{1,40}$/, 'Không phải id ảnh')
+  .nullable()
+  .default(null);
+
 const url = z.url({ protocol: /^https$/, message: 'Cần một đường dẫn https://' }).max(500);
 
 export const homeSchema = z.strictObject({
@@ -9,7 +19,7 @@ export const homeSchema = z.strictObject({
   intro: text(2000),
   snakeCaption: text(200),
   songHeading: text(120),
-  song: z.strictObject({ title: text(120), artist: text(200) }),
+  song: z.strictObject({ title: text(120), artist: text(200), coverMediaId: mediaId }),
 });
 
 export const aboutSchema = z.strictObject({
@@ -37,6 +47,8 @@ export const profileSchema = z.strictObject({
     .refine((list) => new Set(list.map((s) => s.id)).size === list.length, 'Mỗi mạng xã hội chỉ một lần'),
   githubUrl: url,
   stack: z.array(text(40)).min(1, 'Cần ít nhất một công nghệ').max(20, 'Tối đa 20 công nghệ'),
+  /** Ảnh đại diện ở trang About. */
+  avatarMediaId: mediaId,
 });
 
 export const LOCALES = ['en', 'vi'] as const;
@@ -71,4 +83,15 @@ export function localesOf(key: ContentKey): readonly string[] {
 /** Tag cache của Next cho một key; trang dùng key đó được cập nhật khi đăng. */
 export function contentTag(key: ContentKey): string {
   return `content:${key}`;
+}
+
+/** Id ảnh trong một nội dung: giá trị của các trường tên kết thúc bằng `MediaId`, kèm đường dẫn. */
+export function mediaRefs(value: unknown, path: (string | number)[] = []): { path: string; id: string }[] {
+  if (Array.isArray(value)) return value.flatMap((item, i) => mediaRefs(item, [...path, i]));
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    key.endsWith('MediaId') && typeof child === 'string'
+      ? [{ path: [...path, key].join('.'), id: child }]
+      : mediaRefs(child, [...path, key]),
+  );
 }

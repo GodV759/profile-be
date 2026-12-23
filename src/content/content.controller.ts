@@ -23,12 +23,19 @@ import {
   profileSchema,
 } from './content.schemas.js';
 import { ContentService } from './content.service.js';
+import { publicMediaSchema } from '../media/media.schemas.js';
 
 const localeQuery = { schema: z.enum(LOCALES).default('en') };
 
 /** Body trả về của route công khai, với `content` theo schema của key. */
 function published<T extends z.ZodType>(content: T) {
-  return z.object({ locale: z.string(), fallback: z.boolean(), publishedAt: z.string(), content });
+  return z.object({
+    locale: z.string(),
+    fallback: z.boolean(),
+    publishedAt: z.string(),
+    content,
+    media: z.record(z.string(), publicMediaSchema),
+  });
 }
 
 const entrySchema = z.object({
@@ -69,12 +76,15 @@ export class ContentController {
     return this.content.published('garage', locale);
   }
 
-  /** Không theo ngôn ngữ: mạng xã hội, GitHub, danh sách công nghệ. */
+  /**
+   * Không theo ngôn ngữ: mạng xã hội, GitHub, danh sách công nghệ, ảnh đại diện.
+   * `locale` chỉ chọn ngôn ngữ cho alt của ảnh.
+   */
   @Get('profile')
   @ApiOkResponse({ standardSchema: published(profileSchema) })
   @ApiNotFoundResponse(NOT_FOUND)
-  profile() {
-    return this.content.published('profile', 'en');
+  profile(@Query('locale', localeQuery) locale: Locale) {
+    return this.content.published('profile', locale);
   }
 }
 

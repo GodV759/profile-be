@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { detectContentType, InjectDisk, StorageDisk, StorageFileNotFoundError } from '@nestjs/storage';
+import type { Env } from '../config/env.js';
+import type { Locale } from '../content/content.schemas.js';
+import type { Media } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RevalidateService } from '../revalidate/revalidate.service.js';
+import { MediaProcessor } from './media.processor.js';
+import {
+  type AdminMedia,
+  type CreateUpload,
+  MEDIA_TAG,
+  type PublicMedia,
+  type UpdateMedia,
+} from './media.schemas.js';
+import { storedVariants, toAdminMedia, toPublicMedia } from './media.views.js';
+import { ORIGINALS, PUBLIC } from './storage.js';
+
+/** Thời gian trình duyệt có để gửi file lên URL upload. */
+const UPLOAD_EXPIRES = '15m';
+
+@Injectable()
+export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
+  private readonly maxBytes: number;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly processor: MediaProcessor,
+    private readonly revalidator: RevalidateService,
+    @InjectDisk(ORIGINALS) private readonly originals: StorageDisk,
+    @InjectDisk(PUBLIC) private readonly publicDisk: StorageDisk,
+    config: ConfigService<Env, true>,
+  ) {
+    this.maxBytes = config.get('MEDIA_MAX_BYTES', { infer: true });
+  }
+
+  /**
+   * Bước 1 của upload: tạo bản ghi và URL có chữ ký để trình duyệt PUT ảnh gốc thẳng lên
+   * kho (R2, hay Nest khi chạy local). URL chỉ nhận đúng loại và đúng số byte đã khai.
+   */
+  async createUpload(input: CreateUpload) {
+    if (input.contentLength > this.maxBytes) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'Validation failed',
+        errors: { contentLength: `Tối đa ${Math.floor(this.maxBytes / 1024 / 1024)} MB` },
+      });
+    }
+    const originalKey = `uploads/${randomUUID()}`;
+    const media = await this.prisma.media.create({
+      data: { originalKey, filename: input.filename, mime: input.contentType, bytes: input.contentLength },
+    });
+    const upload = await this.originals.signedUpload(originalKey, {
+      contentType: input.contentType,
+      contentLength: input.contentLength,
+      expiresIn: UPLOAD_EXPIRES,
+    });
+    return {
+      media: this.admin(media),
+      upload: { ...upload, expiresAt: upload.expiresAt.toISOString() },
+    };
+  }
+
+  /**
+   * Bước 2: trình duyệt báo đã gửi xong. Kiểm tra file thật sự có, đúng cỡ, và các byte đầu
+   * đúng là loại ảnh đã khai (không tin Content-Type), rồi xếp hàng xử lý.
+   */
+  async complete(id: string): Promise<AdminMedia> {
+    const media = await this.find(id);
+    if (media.status !== 'uploading' || !media.originalKey) {
+      throw new ConflictException('Ảnh này không còn chờ upload');
+    }
+    const key = media.originalKey;
+    let size: number;
+    try {
+      size = (await this.originals.stat(key)).size;
+    } catch (error) {
+      if (error instanceof StorageFileNotFoundError) throw new ConflictException('Chưa nhận được file');
+      throw error;
+    }
+
+    const head = await this.originals.get(key, { range: { start: 0, end: 63 } });
+    const chunks: Buffer[] = [];
+    for await (const chunk of head.body) chunks.push(chunk as Buffer);
+    const detected = detectContentType(Buffer.concat(chunks));
+    if (size !== media.bytes || detected !== media.mime) {
+      await this.prisma.media.delete({ where: { id } });
+      await this.originals.delete(key);
+      throw new BadRequestException(
+        detected === media.mime ? 'Kích thước file không khớp' : 'Nội dung file không phải loại ảnh đã khai',
+      );
+    }
+
+    const { count } = await this.prisma.media.updateMany({
+      where: { id, status: 'uploading' },
+      data: { status: 'processing', processingStartedAt: new Date() },
+    });
+    if (count === 0) throw new ConflictException('Ảnh này không còn chờ upload');
+    this.processor.enqueue(id);
+    return this.admin(await this.find(id));
+  }
+
+  /** Mới nhất trước. `cursor` là id của ảnh cuối trang trước. */
+  async list(cursor: string | undefined, limit: number) {
+    const rows = await this.prisma.media.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    const items = rows.slice(0, limit).map((m) => this.admin(m));
+    return { items, nextCursor: rows.length > limit ? items[items.length - 1].id : null };
+  }
+
+  async get(id: string): Promise<AdminMedia> {
+    return this.admin(await this.find(id));
+  }
+
+  /** Sửa alt. Trang đang dùng ảnh được báo cập nhật qua tag `media`. */
+  async update(id: string, input: UpdateMedia): Promise<AdminMedia> {
+    const media = await this.find(id);
+    const alt = { ...(media.alt as Record<string, string> | null), ...input.alt };
+    const updated = await this.prisma.media.update({ where: { id }, data: { alt } });
+    await this.revalidator.revalidate([MEDIA_TAG]);
+    return this.admin(updated);
+  }
+
+  /** Xử lý lại ảnh lỗi (ảnh gốc vẫn còn). */
+  async retry(id: string): Promise<AdminMedia> {
+    const media = await this.find(id);
+    if (media.status !== 'failed' || !media.originalKey) throw new ConflictException('Chỉ xử lý lại được ảnh bị lỗi');
+    await this.prisma.media.update({
+      where: { id },
+      data: { status: 'processing', error: null, processingStartedAt: new Date() },
+    });
+    this.processor.enqueue(id);
+    return this.admin(await this.find(id));
+  }
+
+  /** Không xoá ảnh mà nội dung (nháp hoặc đã đăng) còn dùng. */
+  async remove(id: string): Promise<void> {
+    const media = await this.find(id);
+    const usedBy = await this.usedBy(id);
+    if (usedBy.length) {
+      throw new ConflictException(`Ảnh đang được dùng ở: ${usedBy.join(', ')}`);
+    }
+    await this.prisma.media.delete({ where: { id } });
+    const keys = storedVariants(media).map((v) => v.key);
+    try {
+      if (keys.length) await this.publicDisk.delete(keys);
+      if (media.originalKey) await this.originals.delete(media.originalKey);
+    } catch (error) {
+      // Bản ghi đã xoá: file sót lại không còn ai trỏ tới, chỉ tốn chỗ.
+      this.logger.warn(`Không xoá hết file của ảnh ${id}: ${String(error)}`);
+    }
+    await this.revalidator.revalidate([MEDIA_TAG]);
+  }
+
+  /** Những ảnh `ids` đã sẵn sàng, dạng cho trang công khai. */
+  async publicViews(ids: readonly string[], locale: Locale): Promise<Record<string, PublicMedia>> {
+    if (!ids.length) return {};
+    const rows = await this.prisma.media.findMany({ where: { id: { in: [...ids] }, status: 'ready' } });
+    return Object.fromEntries(rows.map((m) => [m.id, toPublicMedia(this.publicDisk, m, locale)]));
+  }
+
+  /** Trong `ids`, những id không phải ảnh đã sẵn sàng. */
+  async missing(ids: readonly string[]): Promise<string[]> {
+    if (!ids.length) return [];
+    const rows = await this.prisma.media.findMany({
+      where: { id: { in: [...ids] }, status: 'ready' },
+      select: { id: true },
+    });
+    const found = new Set(rows.map((r) => r.id));
+    return ids.filter((id) => !found.has(id));
+  }
+
+  /** Các nội dung (`key/locale`) có nhắc tới ảnh. Bảng nhỏ, đọc hết rồi tìm. */
+  private async usedBy(id: string): Promise<string[]> {
+    const rows = await this.prisma.siteContent.findMany({ select: { key: true, locale: true, draft: true, published: true } });
+    const needle = JSON.stringify(id);
+    return rows
+      .filter((r) => JSON.stringify(r.draft).includes(needle) || JSON.stringify(r.published ?? null).includes(needle))
+      .map((r) => `${r.key}/${r.locale}`);
+  }
+
+  private async find(id: string): Promise<Media> {
+    const media = await this.prisma.media.findUnique({ where: { id } });
+    if (!media) throw new NotFoundException('Không có ảnh này');
+    return media;
+  }
+
+  private admin(media: Media): AdminMedia {
+    return toAdminMedia(this.publicDisk, media);
+  }
+}

@@ -53,4 +53,22 @@ Image chạy `node dist/main.js`; dịch vụ `migrate` dùng cùng image với 
 - `GET /content/{home,about,garage}?locale=en|vi`, `GET /content/profile`: nội dung đã đăng, cache 60 giây.
 - `GET /content/:key/preview`: bản nháp cho chế độ xem trước của Next, cần `X-Internal-Key`.
 - `GET /admin/content/:key`, `PUT /admin/content/:key/:locale`, `POST /admin/content/:key/publish`, `POST /admin/content/:key/revalidate`: trang quản trị.
+- `GET /admin/media`, `POST /admin/media/uploads`, `POST /admin/media/:id/complete`, `GET|PATCH|DELETE /admin/media/:id`, `POST /admin/media/:id/retry`: thư viện ảnh (xem bên dưới).
 - `GET /health` (sống), `GET /ready` (kết nối được database).
+
+## Ảnh
+
+Upload gồm ba bước, file không đi qua Nest khi chạy với R2:
+
+1. `POST /admin/media/uploads` `{ filename, contentType, contentLength }`: tạo bản ghi `uploading` và trả URL có chữ ký.
+2. Trình duyệt `PUT` file lên URL đó với đúng các header được trả về (chỉ nhận đúng loại và đúng số byte đã khai, trong 15 phút).
+3. `POST /admin/media/:id/complete`: kiểm tra file có thật, đúng cỡ, và các byte đầu đúng loại ảnh (không tin Content-Type), rồi xếp hàng xử lý.
+
+Xử lý chạy nền trong tiến trình (`IMAGE_CONCURRENCY`, mặc định 1): xoay theo EXIF, tạo các cỡ WebP rộng 640, 1080, 2048 (không phóng to), ảnh mờ 16 px, bỏ toàn bộ metadata (EXIF, GPS). Xong thì `ready` và ảnh gốc bị xoá; lỗi thì `failed`, giữ ảnh gốc để `retry`. Nhận JPEG, PNG, WebP, AVIF, GIF (giữ chuyển động); không nhận HEIC.
+
+Hai disk: `originals` (riêng tư) và `public` (các cỡ ảnh, `Cache-Control: immutable`).
+
+- `STORAGE_DRIVER=local`: thư mục `STORAGE_LOCAL_ROOT`. Nest nhận upload ở `PUT /storage/originals` và phục vụ ảnh ở `GET /files/media/:id/:width.webp`.
+- `STORAGE_DRIVER=s3`: Cloudflare R2. Bucket public gắn domain `MEDIA_PUBLIC_URL`; bucket originals cần CORS cho `PUT` từ `SITE_URL` (header `Content-Type`). Hai route trên trả 404.
+
+Nội dung trỏ tới ảnh qua các trường tên kết thúc bằng `MediaId` (`profile.avatarMediaId`, `home.song.coverMediaId`). Route công khai kèm dữ liệu các ảnh đó trong `media`; lưu nháp trỏ tới ảnh chưa `ready` bị từ chối; ảnh còn được dùng thì không xoá được.
