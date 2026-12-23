@@ -34,6 +34,14 @@ export const envSchema = z
     /** Số lần đăng nhập mỗi 15 phút mỗi IP. */
     SIGN_IN_RATE_LIMIT: z.coerce.number().int().positive().default(5),
 
+    /**
+     * Route của Next xoá cache theo tag khi nội dung được đăng
+     * (production: http://web:3000/api/revalidate). Bỏ trống thì không gọi.
+     */
+    REVALIDATE_URL: z.string().url().optional(),
+    /** Gửi trong header `X-Revalidate-Secret`; Next có cùng giá trị. */
+    REVALIDATE_SECRET: z.string().min(32).optional(),
+
     OBSERVE_APP_KEY: z.string().optional(),
     OBSERVE_APP_SECRET: z.string().optional(),
   })
@@ -43,6 +51,13 @@ export const envSchema = z
         code: 'custom',
         path: ['API_INTERNAL_KEY'],
         message: 'Bắt buộc khi NODE_ENV=production',
+      });
+    }
+    if (env.REVALIDATE_URL && !env.REVALIDATE_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REVALIDATE_SECRET'],
+        message: 'Bắt buộc khi có REVALIDATE_URL',
       });
     }
   });

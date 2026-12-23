@@ -4,6 +4,7 @@ import { APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthModule } from './auth/auth.module.js';
 import { CacheControlInterceptor } from './common/cache-control.js';
+import { ContentModule } from './content/content.module.js';
 import { RateLimitModule } from './common/rate-limit.module.js';
 import { createValidationPipe } from './common/validation.js';
 import { envSchema, type Env } from './config/env.js';
@@ -42,6 +43,7 @@ import { ObserveModule } from './observe.js';
     // Sau AuthenticationModule, để giới hạn request đếm theo admin đã đăng nhập.
     RateLimitModule,
     HealthModule,
+    ContentModule,
   ],
   providers: [
     { provide: APP_PIPE, useFactory: createValidationPipe },

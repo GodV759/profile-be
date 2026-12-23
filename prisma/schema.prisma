@@ -39,3 +39,21 @@ model AuthSession {
   @@index([expiresAt])
   @@map("auth_sessions")
 }
+
+/// Nội dung sửa được của trang (Home, About, thẻ trên xe 3D, mạng xã hội).
+/// Mỗi `key` có một zod schema trong `src/content/content.schemas.ts`; cột JSON
+/// luôn được kiểm tra lại bằng schema đó khi đọc ra.
+model SiteContent {
+  key         String
+  /// `en`, `vi`, hoặc `shared` cho key không theo ngôn ngữ.
+  locale      String
+  /// Bản đang sửa trong trang quản trị.
+  draft       Json
+  /// Bản trang công khai đang hiển thị; null khi chưa đăng lần nào.
+  published   Json?
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  @@id([key, locale])
+  @@map("site_content")
+}
