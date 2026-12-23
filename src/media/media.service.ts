@@ -176,13 +176,22 @@ export class MediaService {
     return ids.filter((id) => !found.has(id));
   }
 
-  /** Các nội dung (`key/locale`) có nhắc tới ảnh. Bảng nhỏ, đọc hết rồi tìm. */
+  /**
+   * Nơi đang dùng ảnh: nội dung (`key/locale`, bảng nhỏ nên đọc hết rồi tìm) và bài ảnh
+   * (`photos/<id>`; khoá ngoại cũng chặn xoá).
+   */
   private async usedBy(id: string): Promise<string[]> {
-    const rows = await this.prisma.siteContent.findMany({ select: { key: true, locale: true, draft: true, published: true } });
+    const [rows, items] = await Promise.all([
+      this.prisma.siteContent.findMany({ select: { key: true, locale: true, draft: true, published: true } }),
+      this.prisma.photoItem.findMany({ where: { mediaId: id }, select: { postId: true }, distinct: ['postId'] }),
+    ]);
     const needle = JSON.stringify(id);
-    return rows
-      .filter((r) => JSON.stringify(r.draft).includes(needle) || JSON.stringify(r.published ?? null).includes(needle))
-      .map((r) => `${r.key}/${r.locale}`);
+    return [
+      ...rows
+        .filter((r) => JSON.stringify(r.draft).includes(needle) || JSON.stringify(r.published ?? null).includes(needle))
+        .map((r) => `${r.key}/${r.locale}`),
+      ...items.map((i) => `photos/${i.postId}`),
+    ];
   }
 
   private async find(id: string): Promise<Media> {

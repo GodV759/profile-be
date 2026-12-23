@@ -10,6 +10,7 @@ import { createValidationPipe } from './common/validation.js';
 import { envSchema, type Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { ObserveModule } from './observe.js';
+import { PhotosModule } from './photos/photos.module.js';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { ObserveModule } from './observe.js';
     RateLimitModule,
     HealthModule,
     ContentModule,
+    PhotosModule,
   ],
   providers: [
     { provide: APP_PIPE, useFactory: createValidationPipe },

@@ -54,6 +54,8 @@ Image chạy `node dist/main.js`; dịch vụ `migrate` dùng cùng image với 
 - `GET /content/:key/preview`: bản nháp cho chế độ xem trước của Next, cần `X-Internal-Key`.
 - `GET /admin/content/:key`, `PUT /admin/content/:key/:locale`, `POST /admin/content/:key/publish`, `POST /admin/content/:key/revalidate`: trang quản trị.
 - `GET /admin/media`, `POST /admin/media/uploads`, `POST /admin/media/:id/complete`, `GET|PATCH|DELETE /admin/media/:id`, `POST /admin/media/:id/retry`: thư viện ảnh (xem bên dưới).
+- `GET /photos?locale=&cursor=&limit=`, `GET /photos/:id?locale=`: bài ảnh đã đăng, mới nhất trước, cache 60 giây.
+- `GET|POST /admin/photos`, `GET|PUT|DELETE /admin/photos/:id`, `POST /admin/photos/:id/publish|unpublish`: soạn bài ảnh (tối đa 10 ảnh, theo thứ tự trong `mediaIds`).
 - `GET /health` (sống), `GET /ready` (kết nối được database).
 
 ## Ảnh
