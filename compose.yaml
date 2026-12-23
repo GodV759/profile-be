@@ -1,21 +1,9 @@
-# Môi trường chạy thử trên máy: API + PostgreSQL.
+# Chạy trên máy: Postgres (và API trong Docker nếu muốn).
+#   Chỉ database, để viết code:  docker compose up -d db
+#   Cả API trong Docker:         docker compose up --build
+# Cổng 5440 vì 5432 thường đã có Postgres của hệ thống.
 # Mật khẩu ở đây chỉ dùng cho máy local, không dùng khi deploy.
 services:
-  api:
-    build: .
-    ports:
-      - "4000:4000"
-    environment:
-      PORT: 4000
-      DATABASE_URL: postgres://profile:profile@db:5432/profile
-    env_file:
-      - path: .env
-        required: false
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-
   db:
     image: postgres:18-alpine
     environment:
@@ -23,14 +11,45 @@ services:
       POSTGRES_PASSWORD: profile
       POSTGRES_DB: profile
     ports:
-      - "5432:5432"
+      - "5440:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+      # Tạo thêm database `profile_shadow` cho `prisma migrate dev`.
+      - ./docker/init-shadow-db.sql:/docker-entrypoint-initdb.d/init-shadow-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U profile -d profile"]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Chạy migration một lần rồi thoát; api chỉ khởi động khi migrate xong.
+  migrate:
+    build: .
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgres://profile:profile@db:5432/profile
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    ports:
+      - "4000:4000"
+    environment:
+      # Image chạy NODE_ENV=production như khi deploy. Cookie __Host-sid luôn Secure:
+      # trình duyệt vẫn nhận nó qua http://localhost.
+      PORT: 4000
+      DATABASE_URL: postgres://profile:profile@db:5432/profile
+      SITE_URL: http://localhost:3000
+      API_INTERNAL_KEY: local-internal-key-change-me-0123456789
+    env_file:
+      - path: .env
+        required: false
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
 volumes:
   pgdata:

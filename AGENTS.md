@@ -27,7 +27,9 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only, and this project is ESM too: relative imports end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (4000 by default, so it does not clash with `next dev` on 3000), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Vitest runs them (`pnpm test`, `pnpm test:e2e`). The package manager is pnpm, pinned in `package.json`; install with `pnpm install`.
+In this project, `src/main.ts` creates the app and listens on `PORT` (4000 by default, so it does not clash with `next dev` on 3000); `src/configure-app.ts` holds the setup shared with the e2e tests (security headers, CSRF, CORS, trust proxy), and `src/app.module.ts` is the root module. Environment variables are validated by the zod schema in `src/config/env.ts`. Unit tests sit beside the code as `*.spec.ts` and e2e tests are in `test/`; Vitest runs them (`pnpm test`, `pnpm test:e2e`). The package manager is pnpm, pinned in `package.json`; install with `pnpm install`. Node is 24 (`.nvmrc`), because Prisma 7 does not support Node 26.
+
+Data goes through Prisma 7 (pinned to 7; Prisma 8 changed its workflow) with the `@prisma/adapter-pg` driver adapter: the schema is `prisma/schema.prisma`, the config `prisma.config.ts`, and the client is generated into `src/generated/prisma` (git-ignored) by `pnpm db:generate` or `pnpm build`. Create migrations with `pnpm db:migrate`, never by editing applied ones. Local Postgres runs from `compose.yaml` on port 5440. E2E tests need it (or `TEST_DATABASE_URL`) and each test file migrates its own schema.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
 

@@ -59,3 +59,9 @@ pids
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Prisma Client sinh ra (pnpm install / pnpm build tự sinh lại)
+/src/generated
+
+# Ảnh lưu local khi dev (LocalDisk)
+/storage

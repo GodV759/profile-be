@@ -1,0 +1,41 @@
+// Prisma ORM 7. Sau mỗi lần sửa file này: `pnpm db:migrate --name <thay-doi>`.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Tài khoản quản trị. Site chỉ có một admin, tạo bằng `pnpm admin:create`.
+model Admin {
+  id           String   @id @default(cuid(2))
+  /// Luôn lưu chữ thường.
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("admins")
+}
+
+/// Phiên đăng nhập của `@nestjs/authentication` (SessionStore).
+/// `user_id` không có khoá ngoại: bộ test hợp đồng của thư viện tạo phiên
+/// cho user ngẫu nhiên, và xoá admin thì gọi `signOutEverywhere()` trước.
+model AuthSession {
+  /// SHA-256 của token trong cookie; token gốc không bao giờ được lưu.
+  id           String    @id
+  userId       String    @map("user_id")
+  createdAt    DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastActiveAt DateTime  @map("last_active_at") @db.Timestamptz(3)
+  mfa          String?
+  metadata     Json?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}

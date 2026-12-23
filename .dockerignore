@@ -15,3 +15,7 @@ test
 .env.*
 Dockerfile
 compose.yaml
+storage
+openapi.json
+docker
+.env.example
