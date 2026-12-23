@@ -11,6 +11,7 @@ import { envSchema, type Env } from './config/env.js';
 import { HealthModule } from './health/health.module.js';
 import { ObserveModule } from './observe.js';
 import { PhotosModule } from './photos/photos.module.js';
+import { PostsModule } from './posts/posts.module.js';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { PhotosModule } from './photos/photos.module.js';
     HealthModule,
     ContentModule,
     PhotosModule,
+    PostsModule,
   ],
   providers: [
     { provide: APP_PIPE, useFactory: createValidationPipe },

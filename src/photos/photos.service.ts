@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { afterCursor, encodeCursor } from '../common/cursor.js';
 import { InjectDisk, StorageDisk } from '@nestjs/storage';
 import type { Locale } from '../content/content.schemas.js';
 import { Prisma, type Media, type PhotoPost } from '../generated/prisma/client.js';
@@ -12,27 +13,6 @@ import { type AdminPhoto, PHOTOS_TAG, photoTag, type PublicListQuery, type SaveP
 type PostWithItems = PhotoPost & { items: { position: number; media: Media }[] };
 
 const WITH_ITEMS = { items: { orderBy: { position: 'asc' }, include: { media: true } } } as const;
-
-/** Con trỏ phân trang: thời điểm và id của bài cuối trang trước. */
-function encodeCursor(at: Date, id: string): string {
-  return Buffer.from(`${at.toISOString()}|${id}`).toString('base64url');
-}
-
-function decodeCursor(cursor: string): { at: Date; id: string } {
-  const [iso, id] = Buffer.from(cursor, 'base64url').toString().split('|');
-  const at = new Date(iso ?? '');
-  if (!id || Number.isNaN(at.getTime())) {
-    throw new BadRequestException({ statusCode: 400, message: 'Validation failed', errors: { cursor: 'Không hợp lệ' } });
-  }
-  return { at, id };
-}
-
-/** Bài sau con trỏ, theo thứ tự (`field` giảm dần, `id` giảm dần). */
-function after(field: 'publishedAt' | 'createdAt', cursor: string | undefined): Prisma.PhotoPostWhereInput {
-  if (!cursor) return {};
-  const { at, id } = decodeCursor(cursor);
-  return { OR: [{ [field]: { lt: at } }, { [field]: at, id: { lt: id } }] };
-}
 
 function captionOf(post: PhotoPost): { en: string; vi: string } {
   const c = (post.caption ?? {}) as Record<string, unknown>;
@@ -56,7 +36,7 @@ export class PhotosService {
     const where: Prisma.PhotoPostWhereInput = { status: 'published', items: { some: {} } };
     const [rows, total] = await Promise.all([
       this.prisma.photoPost.findMany({
-        where: { ...where, ...after('publishedAt', cursor) },
+        where: { ...where, ...afterCursor('publishedAt', cursor) },
         orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
         take: limit + 1,
         include: {
@@ -103,7 +83,7 @@ export class PhotosService {
 
   async adminPage(cursor: string | undefined, limit: number) {
     const rows = await this.prisma.photoPost.findMany({
-      where: after('createdAt', cursor),
+      where: afterCursor('createdAt', cursor),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       include: WITH_ITEMS,

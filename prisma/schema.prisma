@@ -27,11 +27,11 @@ model Admin {
 /// cho user ngẫu nhiên, và xoá admin thì gọi `signOutEverywhere()` trước.
 model AuthSession {
   /// SHA-256 của token trong cookie; token gốc không bao giờ được lưu.
-  id           String    @id
-  userId       String    @map("user_id")
-  createdAt    DateTime  @map("created_at") @db.Timestamptz(3)
-  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
-  lastActiveAt DateTime  @map("last_active_at") @db.Timestamptz(3)
+  id           String   @id
+  userId       String   @map("user_id")
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  lastActiveAt DateTime @map("last_active_at") @db.Timestamptz(3)
   mfa          String?
   metadata     Json?
 
@@ -96,6 +96,8 @@ model Media {
   processingStartedAt DateTime?   @map("processing_started_at") @db.Timestamptz(3)
   /// Bài ảnh đang dùng ảnh này; không xoá được ảnh khi còn bài dùng nó.
   photoItems          PhotoItem[]
+  /// Bài blog dùng ảnh này (ảnh bìa hoặc ảnh trong bài), bản nháp hay bản đã đăng.
+  postMedia           PostMedia[]
 
   @@index([status, createdAt])
   @@index([createdAt, id])
@@ -140,4 +142,74 @@ model PhotoItem {
   @@id([postId, position])
   @@index([mediaId])
   @@map("photo_items")
+}
+
+enum PostStatus {
+  draft
+  published
+
+  @@map("post_status")
+}
+
+/// Một bài blog. Slug dùng chung cho mọi ngôn ngữ. Bản nháp nằm ở `translations` và các
+/// cột của bài; bản trên trang là ảnh chụp `published`, chỉ đổi khi bấm Đăng.
+model Post {
+  id            String            @id @default(cuid(2))
+  slug          String            @unique
+  status        PostStatus        @default(draft)
+  coverMediaId  String?           @map("cover_media_id")
+  tags          String[]
+  /// Ảnh chụp lúc đăng: { coverMediaId, tags, translations: { en?: {...}, vi?: {...} } }.
+  published     Json?
+  /// Lần đăng đầu tiên.
+  publishedAt   DateTime?         @map("published_at") @db.Timestamptz(3)
+  /// Lần đăng gần nhất (ngày sửa trong RSS, sitemap).
+  republishedAt DateTime?         @map("republished_at") @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  translations  PostTranslation[]
+  slugHistory   PostSlugHistory[]
+  media         PostMedia[]
+
+  @@index([status, publishedAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@map("posts")
+}
+
+/// Bản nháp của bài ở một ngôn ngữ. Không có dòng nào thì bài chưa viết ở ngôn ngữ đó.
+model PostTranslation {
+  postId    String   @map("post_id")
+  locale    String
+  title     String
+  excerpt   String
+  /// JSON Tiptap, đã kiểm tra theo danh sách node cho phép.
+  content   Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([postId, locale])
+  @@map("post_translations")
+}
+
+/// Slug cũ của bài đã từng đăng: trang cũ chuyển hướng 308 sang slug mới.
+model PostSlugHistory {
+  oldSlug   String   @id @map("old_slug")
+  postId    String   @map("post_id")
+  changedAt DateTime @default(now()) @map("changed_at") @db.Timestamptz(3)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@map("post_slug_history")
+}
+
+/// Ảnh mà bài dùng (bìa và ảnh trong nội dung, cả nháp lẫn bản đã đăng), để chặn xoá ảnh.
+model PostMedia {
+  postId  String @map("post_id")
+  mediaId String @map("media_id")
+  post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@id([postId, mediaId])
+  @@index([mediaId])
+  @@map("post_media")
 }

@@ -56,7 +56,17 @@ Image chạy `node dist/main.js`; dịch vụ `migrate` dùng cùng image với 
 - `GET /admin/media`, `POST /admin/media/uploads`, `POST /admin/media/:id/complete`, `GET|PATCH|DELETE /admin/media/:id`, `POST /admin/media/:id/retry`: thư viện ảnh (xem bên dưới).
 - `GET /photos?locale=&cursor=&limit=`, `GET /photos/:id?locale=`: bài ảnh đã đăng, mới nhất trước, cache 60 giây.
 - `GET|POST /admin/photos`, `GET|PUT|DELETE /admin/photos/:id`, `POST /admin/photos/:id/publish|unpublish`: soạn bài ảnh (tối đa 10 ảnh, theo thứ tự trong `mediaIds`).
+- `GET /posts?locale=&cursor=&limit=`, `GET /posts/:slug?locale=`, `GET /posts/slugs`: bài blog đã đăng, cache 60 giây. Bài chưa có bản dịch ở `locale` trả bản còn lại kèm `fallback: true`; slug cũ của bài đã đăng trả `{ redirectTo: <slug mới> }`.
+- `GET /posts/:slug/preview?locale=`: bản nháp của bài cho chế độ xem trước, cần `X-Internal-Key`.
+- `GET|POST /admin/posts`, `GET|PUT|DELETE /admin/posts/:id`, `POST /admin/posts/:id/publish|unpublish`: soạn bài blog (xem bên dưới).
 - `GET /health` (sống), `GET /ready` (kết nối được database).
+
+## Blog
+
+- Nội dung bài là JSON Tiptap, kiểm tra theo danh sách cho phép trong `src/posts/tiptap.ts` (đoạn, tiêu đề 2–3, danh sách, trích dẫn, code, đường kẻ, ảnh từ thư viện; link chỉ `http(s)`, `mailto:`, đường dẫn trong site hoặc `#`). Thuộc tính lạ bị bỏ.
+- Lưu chỉ sửa bản nháp (bảng `post_translations`). Đăng chụp bản nháp vào `posts.published`; trang công khai chỉ đọc bản chụp đó, nên sửa bài đã đăng không lên trang cho tới khi đăng lại (`hasUnpublishedChanges`).
+- Slug đổi ngay khi lưu. Với bài đã từng đăng, slug cũ vào `post_slug_history` và trang Next chuyển hướng 308 sang slug mới.
+- `post_media` giữ các ảnh mà bản nháp hoặc bản đã đăng dùng, để không xoá được ảnh đang có trong bài.
 
 ## Ảnh
 
