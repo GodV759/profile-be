@@ -141,7 +141,7 @@ export class MediaService {
     return this.toAdmin(await this.find(id));
   }
 
-  /** Không xoá ảnh mà nội dung (nháp hoặc đã đăng) còn dùng. */
+  /** Không xoá ảnh mà nội dung còn dùng. */
   async remove(id: string): Promise<void> {
     const media = await this.find(id);
     const usedBy = await this.usedBy(id);
@@ -191,14 +191,14 @@ export class MediaService {
    */
   private async usedBy(id: string): Promise<string[]> {
     const [rows, items, posts] = await Promise.all([
-      this.prisma.siteContent.findMany({ select: { key: true, locale: true, draft: true, published: true } }),
+      this.prisma.siteContent.findMany({ select: { key: true, locale: true, content: true } }),
       this.prisma.photoItem.findMany({ where: { mediaId: id }, select: { postId: true }, distinct: ['postId'] }),
       this.prisma.postMedia.findMany({ where: { mediaId: id }, select: { post: { select: { slug: true } } } }),
     ]);
     const needle = JSON.stringify(id);
     return [
       ...rows
-        .filter((r) => JSON.stringify(r.draft).includes(needle) || JSON.stringify(r.published ?? null).includes(needle))
+        .filter((r) => JSON.stringify(r.content).includes(needle))
         .map((r) => `${r.key}/${r.locale}`),
       ...items.map((i) => `photos/${i.postId}`),
       ...posts.map((p) => `blog/${p.post.slug}`),

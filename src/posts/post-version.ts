@@ -3,16 +3,15 @@ import type { Post, PostTranslation } from '../generated/prisma/client.js';
 import { imageIds, readingTime, type TiptapDoc } from './tiptap.js';
 
 /**
- * Phiên bản của một bài: bản nháp (đọc từ các bảng) hay bản đã đăng (chụp vào
- * `posts.published` lúc đăng). Các hàm ở đây không đọc ghi gì: `PostsService` lo việc đó.
+ * Nội dung của một bài ở mọi ngôn ngữ, đọc từ các bảng. Không có bản nháp riêng: đây là
+ * bản trang công khai hiển thị khi bài đang hiện. Các hàm ở đây không đọc ghi gì.
  */
 export type Version = { title: string; excerpt: string; content: TiptapDoc; readingTime: number };
-export type Snapshot = { coverMediaId: string | null; tags: string[]; translations: Partial<Record<Locale, Version>> };
+export type PostVersion = { coverMediaId: string | null; tags: string[]; translations: Partial<Record<Locale, Version>> };
 export type PostRow = Post & { translations: PostTranslation[] };
 
-/** Bản nháp hiện tại của bài. */
-export function draftOf(post: PostRow): Snapshot {
-  const translations: Snapshot['translations'] = {};
+export function versionOf(post: PostRow): PostVersion {
+  const translations: PostVersion['translations'] = {};
   for (const locale of LOCALES) {
     const t = post.translations.find((x) => x.locale === locale);
     if (!t) continue;
@@ -22,32 +21,15 @@ export function draftOf(post: PostRow): Snapshot {
   return { coverMediaId: post.coverMediaId, tags: post.tags, translations };
 }
 
-/** Bản đã đăng gần nhất; null nếu bài chưa đăng lần nào. */
-export const publishedOf = (post: Post) => post.published as Snapshot | null;
-
-/** Hai phiên bản giống nhau, bất kể thứ tự key (`jsonb` của Postgres không giữ thứ tự key). */
-export function sameVersion(a: Snapshot | null, b: Snapshot | null): boolean {
-  return stableJson(a) === stableJson(b);
-}
-
-function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_, v: unknown) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  );
-}
-
-/** Ảnh một phiên bản dùng: ảnh bìa và ảnh trong nội dung, của mọi ngôn ngữ hoặc chỉ `locale`. */
-export function mediaOf(snapshot: Snapshot | null, locale?: Locale): string[] {
-  if (!snapshot) return [];
-  const versions = locale ? [snapshot.translations[locale]] : Object.values(snapshot.translations);
+/** Ảnh bài dùng: ảnh bìa và ảnh trong nội dung, của mọi ngôn ngữ hoặc chỉ `locale`. */
+export function mediaOf(post: PostVersion, locale?: Locale): string[] {
+  const versions = locale ? [post.translations[locale]] : Object.values(post.translations);
   const inline = versions.flatMap((v) => (v ? imageIds(v.content) : []));
-  return [...new Set([...(snapshot.coverMediaId ? [snapshot.coverMediaId] : []), ...inline])];
+  return [...new Set([...(post.coverMediaId ? [post.coverMediaId] : []), ...inline])];
 }
 
-/** Bản ở `locale`, không có thì ở ngôn ngữ còn lại. Phiên bản phải có ít nhất một ngôn ngữ. */
-export function pick(snapshot: Snapshot, locale: Locale) {
-  const shown = fallbackOrder(locale).find((l) => snapshot.translations[l])!;
-  return { shown, version: snapshot.translations[shown]!, locales: LOCALES.filter((l) => snapshot.translations[l]) };
+/** Bản ở `locale`, không có thì ở ngôn ngữ còn lại. Bài phải có ít nhất một ngôn ngữ. */
+export function pick(post: PostVersion, locale: Locale) {
+  const shown = fallbackOrder(locale).find((l) => post.translations[l])!;
+  return { shown, version: post.translations[shown]!, locales: LOCALES.filter((l) => post.translations[l]) };
 }

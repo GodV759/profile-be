@@ -1,11 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCookieAuth,
   ApiCreatedResponse,
-  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -13,7 +12,6 @@ import {
 } from '@nestjs/swagger';
 import { z } from 'zod';
 import { PublicCache } from '../common/cache-control.js';
-import { InternalKeyGuard } from '../common/internal-key.guard.js';
 import { apiErrorSchema } from '../common/openapi-schemas.js';
 import { LOCALES, type Locale } from '../common/locale.js';
 import {
@@ -67,30 +65,13 @@ export class PostsController {
   }
 }
 
-/** Bản nháp cho chế độ xem trước của Next; chỉ server Next gọi được. */
-@ApiTags('posts')
-@Public()
-@UseGuards(InternalKeyGuard)
-@Controller('posts')
-export class PostPreviewController {
-  constructor(private readonly posts: PostsService) {}
-
-  @Get(':slug/preview')
-  @ApiOkResponse({ standardSchema: publicPostSchema })
-  @ApiForbiddenResponse({ description: 'Thiếu X-Internal-Key', standardSchema: apiErrorSchema })
-  @ApiNotFoundResponse(NOT_FOUND)
-  preview(@Param('slug') slug: string, @Query('locale', localeQuery) locale: Locale) {
-    return this.posts.preview(slug, locale);
-  }
-}
-
 @ApiTags('admin')
 @ApiCookieAuth()
 @Controller('admin/posts')
 export class AdminPostsController {
   constructor(private readonly posts: PostsService) {}
 
-  /** Mọi bài, cả bản nháp, mới tạo trước. */
+  /** Mọi bài, cả bài đang ẩn, mới tạo trước. */
   @Get()
   @ApiOkResponse({ standardSchema: adminPostPageSchema })
   list(@Query({ schema: z.object({ cursor: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) }) }) query: { cursor?: string; limit: number }) {
@@ -112,8 +93,9 @@ export class AdminPostsController {
     return this.posts.get(id);
   }
 
+  /** Bài đang hiện thì trang công khai đổi ngay; `revalidated: false` khi chưa báo được Next. */
   @Put(':id')
-  @ApiOkResponse({ standardSchema: adminPostSchema })
+  @ApiOkResponse({ standardSchema: withRevalidated })
   @ApiBadRequestResponse(INVALID)
   @ApiNotFoundResponse(NOT_FOUND)
   @ApiConflictResponse(SLUG_TAKEN)

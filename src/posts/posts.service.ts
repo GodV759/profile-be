@@ -7,7 +7,7 @@ import { MediaService } from '../media/media.service.js';
 import { isForeignKeyViolation, isUniqueViolation } from '../prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RevalidateService } from '../revalidate/revalidate.service.js';
-import { draftOf, mediaOf, pick, type PostRow, publishedOf, sameVersion, type Snapshot } from './post-version.js';
+import { mediaOf, pick, type PostRow, type PostVersion, versionOf } from './post-version.js';
 import { type AdminPost, POSTS_TAG, postTag, type PublicListQuery, type SavePost } from './posts.schemas.js';
 import { slugCandidates, slugify } from './slug.js';
 import { imageIds } from './tiptap.js';
@@ -43,23 +43,24 @@ export class PostsService {
       where: { status: 'published', ...afterCursor('publishedAt', cursor) },
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
+      include: WITH_TRANSLATIONS,
     });
     const page = rows.slice(0, limit);
     const covers = await this.media.publicViews(
-      page.flatMap((p) => publishedOf(p)?.coverMediaId ?? []),
+      page.flatMap((p) => p.coverMediaId ?? []),
       locale,
     );
     const last = page[page.length - 1];
     return {
-      items: page.map((post) => this.summary(post, publishedOf(post)!, locale, covers)),
+      items: page.map((post) => this.summary(post, versionOf(post), locale, covers)),
       nextCursor: rows.length > limit && last ? encodeCursor(last.publishedAt!, last.id) : null,
     };
   }
 
-  /** Bài đã đăng; slug cũ thì `{ redirectTo }` là slug hiện tại. */
+  /** Bài đang hiện; slug cũ thì `{ redirectTo }` là slug hiện tại. */
   async publicPost(slug: string, locale: Locale) {
-    const post = await this.prisma.post.findUnique({ where: { slug } });
-    if (post?.status === 'published') return this.detail(post, publishedOf(post)!, locale);
+    const post = await this.prisma.post.findUnique({ where: { slug }, include: WITH_TRANSLATIONS });
+    if (post?.status === 'published') return this.detail(post, versionOf(post), locale);
     if (!post) {
       const old = await this.prisma.postSlugHistory.findUnique({ where: { oldSlug: slug }, include: { post: true } });
       if (old?.post.status === 'published') return { redirectTo: old.post.slug };
@@ -67,44 +68,41 @@ export class PostsService {
     throw new NotFoundException('Không có bài này');
   }
 
-  /** Bản nháp, cho chế độ xem trước của Next (cả bài chưa đăng). */
-  async preview(slug: string, locale: Locale) {
-    const post = await this.prisma.post.findUnique({ where: { slug }, include: WITH_TRANSLATIONS });
-    if (!post) throw new NotFoundException('Không có bài này');
-    return this.detail(post, draftOf(post), locale);
-  }
-
-  /** Cho sitemap: mọi bài đã đăng. */
+  /** Cho sitemap: mọi bài đang hiện. */
   async slugs() {
-    const rows = await this.prisma.post.findMany({ where: { status: 'published' }, orderBy: { publishedAt: 'desc' } });
+    const rows = await this.prisma.post.findMany({
+      where: { status: 'published' },
+      orderBy: { publishedAt: 'desc' },
+      include: { translations: { select: { locale: true } } },
+    });
     return rows.map((p) => ({
       slug: p.slug,
-      locales: LOCALES.filter((l) => publishedOf(p)?.translations[l]),
-      updatedAt: (p.republishedAt ?? p.publishedAt!).toISOString(),
+      locales: LOCALES.filter((l) => p.translations.some((t) => t.locale === l)),
+      updatedAt: p.updatedAt.toISOString(),
     }));
   }
 
-  private summary(post: Post, snapshot: Snapshot, locale: Locale, media: Record<string, unknown>) {
-    const { shown, version, locales } = pick(snapshot, locale);
+  private summary(post: Post, version: PostVersion, locale: Locale, media: Record<string, unknown>) {
+    const { shown, version: shownVersion, locales } = pick(version, locale);
     return {
       slug: post.slug,
       locale: shown,
       fallback: shown !== locale,
       locales,
-      title: version.title,
-      excerpt: version.excerpt,
-      readingTime: version.readingTime,
-      tags: snapshot.tags,
-      publishedAt: (post.publishedAt ?? new Date()).toISOString(),
-      updatedAt: (post.republishedAt ?? post.publishedAt ?? new Date()).toISOString(),
-      cover: (snapshot.coverMediaId && (media[snapshot.coverMediaId] as never)) || null,
+      title: shownVersion.title,
+      excerpt: shownVersion.excerpt,
+      readingTime: shownVersion.readingTime,
+      tags: version.tags,
+      publishedAt: (post.publishedAt ?? post.createdAt).toISOString(),
+      updatedAt: post.updatedAt.toISOString(),
+      cover: (version.coverMediaId && (media[version.coverMediaId] as never)) || null,
     };
   }
 
-  private async detail(post: Post, snapshot: Snapshot, locale: Locale) {
-    const { version, shown } = pick(snapshot, locale);
-    const media = await this.media.publicViews(mediaOf(snapshot, shown), shown);
-    return { ...this.summary(post, snapshot, locale, media), content: version.content, media };
+  private async detail(post: Post, version: PostVersion, locale: Locale) {
+    const { version: shownVersion, shown } = pick(version, locale);
+    const media = await this.media.publicViews(mediaOf(version, shown), shown);
+    return { ...this.summary(post, version, locale, media), content: shownVersion.content, media };
   }
 
   // ---- Admin ----
@@ -128,7 +126,7 @@ export class PostsService {
     return (await this.admin([await this.find(id)]))[0];
   }
 
-  /** Bài nháp mới. Slug tạo từ tiêu đề nếu không gửi kèm. */
+  /** Bài mới, đang ẩn. Slug tạo từ tiêu đề nếu không gửi kèm. */
   async create(input: SavePost): Promise<AdminPost> {
     const refs = await this.checkMedia(input);
     const title = (input.translations.en ?? input.translations.vi)!.title;
@@ -161,10 +159,10 @@ export class PostsService {
   }
 
   /**
-   * Lưu bản nháp. Slug đổi ngay (bài đã từng đăng thì slug cũ chuyển hướng sang slug mới);
-   * nội dung, ảnh bìa và tag chỉ lên trang khi bấm Đăng.
+   * Lưu bài. Bài đang hiện thì trang công khai đổi ngay. Đổi slug của bài đã từng hiện thì
+   * slug cũ chuyển hướng sang slug mới.
    */
-  async update(id: string, input: SavePost): Promise<AdminPost> {
+  async update(id: string, input: SavePost): Promise<AdminPost & { revalidated: boolean }> {
     const post = await this.find(id);
     const refs = await this.checkMedia(input);
     const slug = input.slug ?? post.slug;
@@ -191,39 +189,29 @@ export class PostsService {
       if (isUniqueViolation(error)) throw slugTaken(slug);
       throw await this.writeError(error, refs);
     }
-    if (slugChanged && post.status === 'published') {
-      await this.revalidator.revalidate([POSTS_TAG, postTag(post.slug), postTag(slug)]);
-    }
-    return this.get(id);
+    // Bài đang ẩn không có trang nào để cập nhật.
+    const revalidated =
+      post.status === 'published'
+        ? await this.revalidator.revalidate([POSTS_TAG, postTag(post.slug), ...(slugChanged ? [postTag(slug)] : [])])
+        : true;
+    return { ...(await this.get(id)), revalidated };
   }
 
-  /** Đưa bản nháp (mọi ngôn ngữ, ảnh bìa, tag) lên trang. */
+  /** Hiện bài trên trang công khai. `publishedAt` là lần hiện đầu, giữ nguyên khi gỡ rồi hiện lại. */
   async publish(id: string): Promise<AdminPost & { revalidated: boolean }> {
     const post = await this.find(id);
-    const snapshot = draftOf(post);
-    const now = new Date();
-    // Bản nháp chỉ trỏ tới ảnh có trong post_media, nên đăng không thêm ảnh mới;
-    // đồng bộ cùng lúc để bản đã đăng cũ không còn giữ ảnh.
-    await this.prisma.$transaction(async (tx) => {
-      await tx.post.update({
-        where: { id },
-        data: {
-          status: 'published',
-          published: snapshot as unknown as Prisma.InputJsonValue,
-          publishedAt: post.publishedAt ?? now,
-          republishedAt: now,
-        },
-      });
-      await this.syncMedia(tx, id);
+    await this.prisma.post.update({
+      where: { id },
+      data: { status: 'published', publishedAt: post.publishedAt ?? new Date() },
     });
     const revalidated = await this.revalidator.revalidate([POSTS_TAG, postTag(post.slug)]);
     return { ...(await this.get(id)), revalidated };
   }
 
-  /** Gỡ khỏi trang; giữ lại bài (và slug) để đăng lại sau. */
+  /** Gỡ khỏi trang; giữ lại bài (và slug) ở trạng thái ẩn để hiện lại sau. */
   async unpublish(id: string): Promise<AdminPost & { revalidated: boolean }> {
     const post = await this.find(id);
-    await this.prisma.post.update({ where: { id }, data: { status: 'draft' } });
+    await this.prisma.post.update({ where: { id }, data: { status: 'hidden' } });
     const revalidated = await this.revalidator.revalidate([POSTS_TAG, postTag(post.slug)]);
     return { ...(await this.get(id)), revalidated };
   }
@@ -260,12 +248,12 @@ export class PostsService {
   }
 
   /**
-   * `post_media` = ảnh của bản nháp và của bản đã đăng: ảnh nào còn dùng thì không xoá được.
-   * Chạy trong transaction ghi bài, để hai thứ không bao giờ lệch nhau.
+   * `post_media` = ảnh bài đang dùng (ảnh bìa và ảnh trong bài): ảnh nào còn dùng thì không
+   * xoá được. Chạy trong transaction ghi bài, để hai thứ không bao giờ lệch nhau.
    */
   private async syncMedia(tx: Prisma.TransactionClient, postId: string) {
     const post = await tx.post.findUniqueOrThrow({ where: { id: postId }, include: WITH_TRANSLATIONS });
-    const ids = [...new Set([...mediaOf(draftOf(post)), ...mediaOf(publishedOf(post))])];
+    const ids = mediaOf(versionOf(post));
     await tx.postMedia.deleteMany({ where: { postId } });
     if (ids.length) await tx.postMedia.createMany({ data: ids.map((mediaId) => ({ postId, mediaId })) });
   }
@@ -304,8 +292,6 @@ export class PostsService {
     const coverIds = posts.flatMap((p) => p.coverMediaId ?? []);
     const covers = await this.media.adminViews(coverIds);
     return posts.map((post) => {
-      const draft = draftOf(post);
-      const published = publishedOf(post);
       const translation = (l: Locale) => {
         const t = post.translations.find((x) => x.locale === l);
         return t ? { title: t.title, excerpt: t.excerpt, content: t.content } : null;
@@ -318,9 +304,7 @@ export class PostsService {
         cover: (post.coverMediaId && covers[post.coverMediaId]) || null,
         tags: post.tags,
         translations: { en: translation('en'), vi: translation('vi') },
-        hasUnpublishedChanges: post.status === 'published' && !sameVersion(draft, published),
         publishedAt: post.publishedAt?.toISOString() ?? null,
-        republishedAt: post.republishedAt?.toISOString() ?? null,
         createdAt: post.createdAt.toISOString(),
         updatedAt: post.updatedAt.toISOString(),
       };

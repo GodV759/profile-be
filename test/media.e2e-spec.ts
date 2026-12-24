@@ -208,7 +208,6 @@ describe('Media (e2e)', () => {
     await admin(http().put('/admin/content/profile/shared'))
       .send({ ...seed.profile.shared, avatarMediaId: id })
       .expect(200);
-    await admin(http().post('/admin/content/profile/publish')).expect(200);
 
     const vi = await http().get('/content/profile?locale=vi').expect(200);
     expect(vi.body.content.avatarMediaId).toBe(id);
@@ -224,7 +223,6 @@ describe('Media (e2e)', () => {
     expect(blocked.body.message).toContain('profile/shared');
 
     await admin(http().put('/admin/content/profile/shared')).send(seed.profile.shared).expect(200);
-    await admin(http().post('/admin/content/profile/publish')).expect(200);
     await admin(http().delete(`/admin/media/${id}`)).expect(204);
     await http().get(`/files/media/${id}/500.webp`).expect(404);
   });

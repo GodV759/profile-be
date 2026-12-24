@@ -1,17 +1,15 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Query } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import {
   ApiBadRequestResponse,
   ApiBody,
   ApiCookieAuth,
-  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { z } from 'zod';
 import { PublicCache } from '../common/cache-control.js';
-import { InternalKeyGuard } from '../common/internal-key.guard.js';
 import { apiErrorSchema } from '../common/openapi-schemas.js';
 import {
   aboutSchema,
@@ -32,20 +30,15 @@ function published<T extends z.ZodType>(content: T) {
   return z.object({
     locale: z.string(),
     fallback: z.boolean(),
-    publishedAt: z.string(),
+    updatedAt: z.string(),
     content,
     media: z.record(z.string(), publicMediaSchema),
   });
 }
 
-const entrySchema = z.object({
-  draft: z.unknown(),
-  published: z.unknown(),
-  updatedAt: z.string(),
-  publishedAt: z.string().nullable(),
-});
+const entrySchema = z.object({ content: z.unknown(), updatedAt: z.string() });
 
-const NOT_FOUND = { description: 'Chưa được đăng', standardSchema: apiErrorSchema };
+const NOT_FOUND = { description: 'Chưa có nội dung', standardSchema: apiErrorSchema };
 
 /** Nội dung đã đăng, cho trang công khai. Mỗi key một route để frontend có kiểu đúng. */
 @ApiTags('content')
@@ -88,26 +81,6 @@ export class ContentController {
   }
 }
 
-/**
- * Bản nháp cho chế độ xem trước của Next. Chỉ server Next gọi được (X-Internal-Key);
- * Next chỉ bật xem trước cho admin đã đăng nhập. Không bao giờ được cache.
- */
-@ApiTags('content')
-@Public()
-@UseGuards(InternalKeyGuard)
-@Controller('content')
-export class ContentPreviewController {
-  constructor(private readonly content: ContentService) {}
-
-  @Get(':key/preview')
-  @ApiOkResponse({ standardSchema: published(z.unknown()) })
-  @ApiForbiddenResponse({ description: 'Thiếu X-Internal-Key', standardSchema: apiErrorSchema })
-  @ApiNotFoundResponse(NOT_FOUND)
-  preview(@Param('key') key: string, @Query('locale', localeQuery) locale: Locale) {
-    return this.content.preview(key, locale);
-  }
-}
-
 @ApiTags('admin')
 @ApiCookieAuth()
 @Controller('admin/content')
@@ -128,25 +101,17 @@ export class AdminContentController {
     return this.content.forAdmin(key);
   }
 
-  /** Body theo schema của key (xem GET /content/<key>). */
+  /** Lưu là lên trang. Body theo schema của key (xem GET /content/<key>). */
   @Put(':key/:locale')
   @ApiBody({ schema: { type: 'object' } })
-  @ApiOkResponse({ standardSchema: entrySchema })
-  @ApiBadRequestResponse({ description: 'Nội dung không hợp lệ', standardSchema: apiErrorSchema })
-  @ApiNotFoundResponse({ description: 'Không có key hoặc locale này', standardSchema: apiErrorSchema })
-  saveDraft(@Param('key') key: string, @Param('locale') locale: string, @Body() body: unknown) {
-    return this.content.saveDraft(key, locale, body);
-  }
-
-  @Post(':key/publish')
-  @HttpCode(HttpStatus.OK)
   @ApiOkResponse({
     description: '`revalidated: false` khi chưa báo được Next; gọi lại /revalidate sau',
-    standardSchema: z.object({ publishedAt: z.string(), revalidated: z.boolean() }),
+    standardSchema: entrySchema.extend({ revalidated: z.boolean() }),
   })
-  @ApiNotFoundResponse({ description: 'Chưa có bản nháp', standardSchema: apiErrorSchema })
-  publish(@Param('key') key: string) {
-    return this.content.publish(key);
+  @ApiBadRequestResponse({ description: 'Nội dung không hợp lệ', standardSchema: apiErrorSchema })
+  @ApiNotFoundResponse({ description: 'Không có key hoặc locale này', standardSchema: apiErrorSchema })
+  save(@Param('key') key: string, @Param('locale') locale: string, @Body() body: unknown) {
+    return this.content.save(key, locale, body);
   }
 
   @Post(':key/revalidate')

@@ -83,7 +83,7 @@ describe('Posts (e2e)', () => {
 
   it('tạo slug tiếng Việt từ tiêu đề, trùng thì thêm -2; tự đặt slug đã có thì 409', async () => {
     const a = await admin(http().post('/admin/posts')).send(body()).expect(201);
-    expect(a.body).toMatchObject({ slug: 'da-lat-mua-suong', status: 'draft', publishedAt: null });
+    expect(a.body).toMatchObject({ slug: 'da-lat-mua-suong', status: 'hidden', publishedAt: null });
     const b = await admin(http().post('/admin/posts')).send(body()).expect(201);
     expect(b.body.slug).toBe('da-lat-mua-suong-2');
     // Có bản tiếng Anh thì lấy tiêu đề tiếng Anh.
@@ -99,7 +99,7 @@ describe('Posts (e2e)', () => {
     await prisma.post.deleteMany();
   });
 
-  it('bản nháp riêng tư; đăng thì lên trang; sửa sau khi đăng chỉ đổi khi đăng lại', async () => {
+  it('bài ẩn không hiện; đăng thì lên trang; sửa bài đang hiện thì đổi ngay', async () => {
     const image = await readyMedia();
     const cover = await readyMedia();
     const content = doc(
@@ -114,10 +114,18 @@ describe('Posts (e2e)', () => {
     const id = created.body.id as string;
     expect(created.body.tags).toEqual(['du lịch', 'đà lạt']);
     await http().get('/posts/ho').expect(404);
+    // Sửa bài đang ẩn: không cần báo Next.
+    next.received.length = 0;
+    const hidden = await admin(http().put(`/admin/posts/${id}`))
+      .send({ slug: 'ho', coverMediaId: cover, tags: ['Du lịch', 'Đà Lạt'], translations: { vi: vi('Hồ', content) } })
+      .expect(200);
+    expect(hidden.body).toMatchObject({ status: 'hidden', revalidated: true });
+    expect(next.received).toEqual([]);
 
     next.received.length = 0;
     const published = await admin(http().post(`/admin/posts/${id}/publish`)).expect(200);
-    expect(published.body).toMatchObject({ status: 'published', revalidated: true, hasUnpublishedChanges: false });
+    expect(published.body).toMatchObject({ status: 'published', revalidated: true });
+    expect(published.body).not.toHaveProperty('hasUnpublishedChanges');
     expect(next.received.map((r) => r.body)).toEqual([{ tags: ['posts', 'post:ho'] }]);
 
     const list = await http().get('/posts?locale=vi').expect(200);
@@ -132,18 +140,17 @@ describe('Posts (e2e)', () => {
     expect(Object.keys(en.body.media).sort()).toEqual([cover, image].sort());
     expect(en.body.content.content[2]).toEqual({ type: 'image', attrs: { mediaId: image, alt: null, caption: 'Hồ Xuân Hương' } });
 
-    // Sửa bản nháp: trang chưa đổi.
-    await admin(http().put(`/admin/posts/${id}`))
-      .send({ coverMediaId: cover, translations: { vi: vi('Hồ', doc(p('Viết lại'))), en: vi('Lake', doc(p('Rewritten'))) } })
-      .expect(200);
-    const after = await admin(http().get(`/admin/posts/${id}`)).expect(200);
-    expect(after.body.hasUnpublishedChanges).toBe(true);
-    expect((await http().get('/posts/ho?locale=en')).body.title).toBe('Hồ');
-    // Ảnh trong bản đã đăng vẫn được tính là đang dùng.
+    // Ảnh trong bài thì không xoá được.
     const blocked = await admin(http().delete(`/admin/media/${image}`)).expect(409);
     expect(blocked.body.message).toContain('blog/ho');
 
-    await admin(http().post(`/admin/posts/${id}/publish`)).expect(200);
+    // Sửa bài đang hiện: trang đổi ngay và báo Next.
+    next.received.length = 0;
+    const saved = await admin(http().put(`/admin/posts/${id}`))
+      .send({ coverMediaId: cover, translations: { vi: vi('Hồ', doc(p('Viết lại'))), en: vi('Lake', doc(p('Rewritten'))) } })
+      .expect(200);
+    expect(saved.body).toMatchObject({ status: 'published', revalidated: true });
+    expect(next.received.map((r) => r.body)).toEqual([{ tags: ['posts', 'post:ho'] }]);
     const republished = await http().get('/posts/ho?locale=en').expect(200);
     expect(republished.body).toMatchObject({ title: 'Lake', locale: 'en', fallback: false, locales: ['en', 'vi'] });
     expect(republished.body.updatedAt >= republished.body.publishedAt).toBe(true);
@@ -179,13 +186,10 @@ describe('Posts (e2e)', () => {
     await admin(http().delete(`/admin/posts/${id}`)).expect(204);
   });
 
-  it('xem trước bản nháp chỉ với X-Internal-Key', async () => {
-    await admin(http().post('/admin/posts')).send(body({ slug: 'nhap' })).expect(201);
-    await http().get('/posts/nhap/preview?locale=vi').expect(403);
-    const res = await http().get('/posts/nhap/preview?locale=vi').set('X-Internal-Key', INTERNAL_KEY).expect(200);
-    expect(res.body).toMatchObject({ slug: 'nhap', title: 'Đà Lạt mùa sương' });
-    expect(res.headers['cache-control']).toBe('no-store');
-    await http().get('/posts/nhap').expect(404);
+  it('không còn route xem trước', async () => {
+    await admin(http().post('/admin/posts')).send(body({ slug: 'an' })).expect(201);
+    await http().get('/posts/an/preview?locale=vi').set('X-Internal-Key', INTERNAL_KEY).expect(404);
+    await http().get('/posts/an').expect(404);
   });
 
   it('kiểm tra nội dung Tiptap và ảnh', async () => {
@@ -203,7 +207,7 @@ describe('Posts (e2e)', () => {
     const none = await admin(http().post('/admin/posts')).send({ translations: {} }).expect(400);
     expect(none.body.errors).toEqual({ translations: 'Cần ít nhất một ngôn ngữ' });
 
-    // Ảnh trong bài (ở bản nháp hay bản đã đăng) thì không xoá được khỏi thư viện.
+    // Ảnh trong bài thì không xoá được khỏi thư viện.
     const inline = await readyMedia();
     const withImage = await admin(http().post('/admin/posts'))
       .send({ slug: 'co-anh', translations: { vi: vi('Có ảnh', doc({ type: 'image', attrs: { mediaId: inline, caption: 'Hồ' } })) } })
@@ -211,12 +215,10 @@ describe('Posts (e2e)', () => {
     await admin(http().post(`/admin/posts/${withImage.body.id}/publish`)).expect(200);
     const blocked = await admin(http().delete(`/admin/media/${inline}`)).expect(409);
     expect(blocked.body.message).toContain('blog/co-anh');
-    // Bỏ ảnh khỏi bản nháp: bản đã đăng vẫn dùng ảnh nên vẫn bị chặn.
+    // Bỏ ảnh khỏi bài thì xoá được ảnh.
     await admin(http().put(`/admin/posts/${withImage.body.id}`)).send({ slug: 'co-anh', translations: { vi: vi('Có ảnh') } }).expect(200);
-    await admin(http().delete(`/admin/media/${inline}`)).expect(409);
-    // Xoá bài thì xoá được ảnh.
-    await admin(http().delete(`/admin/posts/${withImage.body.id}`)).expect(204);
     await admin(http().delete(`/admin/media/${inline}`)).expect(204);
+    await admin(http().delete(`/admin/posts/${withImage.body.id}`)).expect(204);
   });
 
   it('ảnh bị xoá giữa lúc kiểm tra và lúc ghi: 400, không ghi dở bài nào', async () => {
@@ -235,7 +237,7 @@ describe('Posts (e2e)', () => {
       const cover = await admin(http().post('/admin/posts')).send(body({ slug: 'bia-mat', coverMediaId: gone })).expect(400);
       expect(cover.body.errors).toEqual({ coverMediaId: 'Ảnh không có hoặc chưa xử lý xong' });
 
-      // Sửa bài có sẵn: bản nháp giữ nguyên như trước.
+      // Sửa bài có sẵn: bài giữ nguyên như trước.
       missing.mockRestore();
       const post = await admin(http().post('/admin/posts')).send(body({ slug: 'giu-nguyen' })).expect(201);
       vitest.spyOn(app.get(MediaService), 'missing').mockResolvedValue([]);

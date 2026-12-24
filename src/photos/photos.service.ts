@@ -98,7 +98,7 @@ export class PhotosService {
     return this.admin(await this.find(id));
   }
 
-  /** Bài nháp mới, chưa có ảnh nào bắt buộc. */
+  /** Bài mới, đang ẩn; chưa bắt buộc có ảnh. */
   async create(input: SavePhoto): Promise<AdminPhoto> {
     await this.checkMedia(input.mediaIds);
     const post = await this.write(undefined, input);
@@ -129,10 +129,10 @@ export class PhotosService {
     return { ...this.admin(post), revalidated };
   }
 
-  /** Gỡ khỏi trang công khai, giữ lại làm bản nháp. */
+  /** Gỡ khỏi trang công khai, giữ lại bài ở trạng thái ẩn. */
   async unpublish(id: string): Promise<AdminPhoto & { revalidated: boolean }> {
     await this.find(id);
-    const post = await this.prisma.photoPost.update({ where: { id }, data: { status: 'draft' }, include: WITH_ITEMS });
+    const post = await this.prisma.photoPost.update({ where: { id }, data: { status: 'hidden' }, include: WITH_ITEMS });
     const revalidated = await this.revalidator.revalidate([PHOTOS_TAG, photoTag(id)]);
     return { ...this.admin(post), revalidated };
   }

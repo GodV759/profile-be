@@ -372,7 +372,7 @@
                     "fallback": {
                       "type": "boolean"
                     },
-                    "publishedAt": {
+                    "updatedAt": {
                       "type": "string"
                     },
                     "content": {
@@ -505,7 +505,7 @@
                   "required": [
                     "locale",
                     "fallback",
-                    "publishedAt",
+                    "updatedAt",
                     "content",
                     "media"
                   ],
@@ -515,7 +515,7 @@
             }
           },
           "404": {
-            "description": "Chưa được đăng",
+            "description": "Chưa có nội dung",
             "content": {
               "application/json": {
                 "schema": {
@@ -584,7 +584,7 @@
                     "fallback": {
                       "type": "boolean"
                     },
-                    "publishedAt": {
+                    "updatedAt": {
                       "type": "string"
                     },
                     "content": {
@@ -694,7 +694,7 @@
                   "required": [
                     "locale",
                     "fallback",
-                    "publishedAt",
+                    "updatedAt",
                     "content",
                     "media"
                   ],
@@ -704,7 +704,7 @@
             }
           },
           "404": {
-            "description": "Chưa được đăng",
+            "description": "Chưa có nội dung",
             "content": {
               "application/json": {
                 "schema": {
@@ -773,7 +773,7 @@
                     "fallback": {
                       "type": "boolean"
                     },
-                    "publishedAt": {
+                    "updatedAt": {
                       "type": "string"
                     },
                     "content": {
@@ -923,7 +923,7 @@
                   "required": [
                     "locale",
                     "fallback",
-                    "publishedAt",
+                    "updatedAt",
                     "content",
                     "media"
                   ],
@@ -933,7 +933,7 @@
             }
           },
           "404": {
-            "description": "Chưa được đăng",
+            "description": "Chưa có nội dung",
             "content": {
               "application/json": {
                 "schema": {
@@ -1002,7 +1002,7 @@
                     "fallback": {
                       "type": "boolean"
                     },
-                    "publishedAt": {
+                    "updatedAt": {
                       "type": "string"
                     },
                     "content": {
@@ -1130,7 +1130,7 @@
                   "required": [
                     "locale",
                     "fallback",
-                    "publishedAt",
+                    "updatedAt",
                     "content",
                     "media"
                   ],
@@ -1140,194 +1140,7 @@
             }
           },
           "404": {
-            "description": "Chưa được đăng",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "statusCode",
-                    "message"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "content"
-        ]
-      }
-    },
-    "/content/{key}/preview": {
-      "get": {
-        "operationId": "ContentPreviewController_preview",
-        "parameters": [
-          {
-            "name": "key",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locale",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "default": "en",
-              "type": "string",
-              "enum": [
-                "en",
-                "vi"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "locale": {
-                      "type": "string"
-                    },
-                    "fallback": {
-                      "type": "boolean"
-                    },
-                    "publishedAt": {
-                      "type": "string"
-                    },
-                    "content": {},
-                    "media": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "width": {
-                            "type": "number"
-                          },
-                          "height": {
-                            "type": "number"
-                          },
-                          "animated": {
-                            "type": "boolean"
-                          },
-                          "blurDataUrl": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "alt": {
-                            "type": "string"
-                          },
-                          "variants": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "width": {
-                                  "type": "number"
-                                },
-                                "height": {
-                                  "type": "number"
-                                },
-                                "url": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "width",
-                                "height",
-                                "url"
-                              ],
-                              "additionalProperties": false
-                            }
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "width",
-                          "height",
-                          "animated",
-                          "blurDataUrl",
-                          "alt",
-                          "variants"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "locale",
-                    "fallback",
-                    "publishedAt",
-                    "content",
-                    "media"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Thiếu X-Internal-Key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "statusCode",
-                    "message"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Chưa được đăng",
+            "description": "Chưa có nội dung",
             "content": {
               "application/json": {
                 "schema": {
@@ -1409,21 +1222,14 @@
                         "nullable": true,
                         "type": "object",
                         "properties": {
-                          "draft": {},
-                          "published": {},
+                          "content": {},
                           "updatedAt": {
-                            "type": "string"
-                          },
-                          "publishedAt": {
-                            "nullable": true,
                             "type": "string"
                           }
                         },
                         "required": [
-                          "draft",
-                          "published",
-                          "updatedAt",
-                          "publishedAt"
+                          "content",
+                          "updatedAt"
                         ],
                         "additionalProperties": false
                       }
@@ -1485,7 +1291,7 @@
     },
     "/admin/content/{key}/{locale}": {
       "put": {
-        "operationId": "AdminContentController_saveDraft",
+        "operationId": "AdminContentController_save",
         "parameters": [
           {
             "name": "key",
@@ -1516,27 +1322,24 @@
         },
         "responses": {
           "200": {
-            "description": "",
+            "description": "`revalidated: false` khi chưa báo được Next; gọi lại /revalidate sau",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "draft": {},
-                    "published": {},
+                    "content": {},
                     "updatedAt": {
                       "type": "string"
                     },
-                    "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
+                    "revalidated": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "draft",
-                    "published",
+                    "content",
                     "updatedAt",
-                    "publishedAt"
+                    "revalidated"
                   ],
                   "additionalProperties": false
                 }
@@ -1577,86 +1380,6 @@
           },
           "404": {
             "description": "Không có key hoặc locale này",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "statusCode",
-                    "message"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "cookie": []
-          }
-        ],
-        "tags": [
-          "admin"
-        ]
-      }
-    },
-    "/admin/content/{key}/publish": {
-      "post": {
-        "operationId": "AdminContentController_publish",
-        "parameters": [
-          {
-            "name": "key",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "`revalidated: false` khi chưa báo được Next; gọi lại /revalidate sau",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "publishedAt": {
-                      "type": "string"
-                    },
-                    "revalidated": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "publishedAt",
-                    "revalidated"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Chưa có bản nháp",
             "content": {
               "application/json": {
                 "schema": {
@@ -3448,7 +3171,7 @@
                           "status": {
                             "type": "string",
                             "enum": [
-                              "draft",
+                              "hidden",
                               "published"
                             ]
                           },
@@ -3704,7 +3427,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -3938,7 +3661,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -4223,7 +3946,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -4547,7 +4270,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -4817,7 +4540,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -5570,294 +5293,6 @@
         ]
       }
     },
-    "/posts/{slug}/preview": {
-      "get": {
-        "operationId": "PostPreviewController_preview",
-        "parameters": [
-          {
-            "name": "slug",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "locale",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "default": "en",
-              "type": "string",
-              "enum": [
-                "en",
-                "vi"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "slug": {
-                      "type": "string"
-                    },
-                    "locale": {
-                      "type": "string",
-                      "enum": [
-                        "en",
-                        "vi"
-                      ]
-                    },
-                    "fallback": {
-                      "type": "boolean"
-                    },
-                    "locales": {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "enum": [
-                          "en",
-                          "vi"
-                        ]
-                      }
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "excerpt": {
-                      "type": "string"
-                    },
-                    "readingTime": {
-                      "type": "number"
-                    },
-                    "tags": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "publishedAt": {
-                      "type": "string"
-                    },
-                    "updatedAt": {
-                      "type": "string"
-                    },
-                    "cover": {
-                      "nullable": true,
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string"
-                        },
-                        "width": {
-                          "type": "number"
-                        },
-                        "height": {
-                          "type": "number"
-                        },
-                        "animated": {
-                          "type": "boolean"
-                        },
-                        "blurDataUrl": {
-                          "nullable": true,
-                          "type": "string"
-                        },
-                        "alt": {
-                          "type": "string"
-                        },
-                        "variants": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "width": {
-                                "type": "number"
-                              },
-                              "height": {
-                                "type": "number"
-                              },
-                              "url": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "width",
-                              "height",
-                              "url"
-                            ],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "width",
-                        "height",
-                        "animated",
-                        "blurDataUrl",
-                        "alt",
-                        "variants"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "content": {},
-                    "media": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "width": {
-                            "type": "number"
-                          },
-                          "height": {
-                            "type": "number"
-                          },
-                          "animated": {
-                            "type": "boolean"
-                          },
-                          "blurDataUrl": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "alt": {
-                            "type": "string"
-                          },
-                          "variants": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "width": {
-                                  "type": "number"
-                                },
-                                "height": {
-                                  "type": "number"
-                                },
-                                "url": {
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "width",
-                                "height",
-                                "url"
-                              ],
-                              "additionalProperties": false
-                            }
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "width",
-                          "height",
-                          "animated",
-                          "blurDataUrl",
-                          "alt",
-                          "variants"
-                        ],
-                        "additionalProperties": false
-                      }
-                    }
-                  },
-                  "required": [
-                    "slug",
-                    "locale",
-                    "fallback",
-                    "locales",
-                    "title",
-                    "excerpt",
-                    "readingTime",
-                    "tags",
-                    "publishedAt",
-                    "updatedAt",
-                    "cover",
-                    "content",
-                    "media"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Thiếu X-Internal-Key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "statusCode",
-                    "message"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Không có bài này",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "statusCode": {
-                      "type": "number"
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "type": "string"
-                    },
-                    "errors": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "statusCode",
-                    "message"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "posts"
-        ]
-      }
-    },
     "/admin/posts": {
       "get": {
         "operationId": "AdminPostsController_list",
@@ -5905,7 +5340,7 @@
                           "status": {
                             "type": "string",
                             "enum": [
-                              "draft",
+                              "hidden",
                               "published"
                             ]
                           },
@@ -6075,14 +5510,7 @@
                             ],
                             "additionalProperties": false
                           },
-                          "hasUnpublishedChanges": {
-                            "type": "boolean"
-                          },
                           "publishedAt": {
-                            "nullable": true,
-                            "type": "string"
-                          },
-                          "republishedAt": {
                             "nullable": true,
                             "type": "string"
                           },
@@ -6101,9 +5529,7 @@
                           "cover",
                           "tags",
                           "translations",
-                          "hasUnpublishedChanges",
                           "publishedAt",
-                          "republishedAt",
                           "createdAt",
                           "updatedAt"
                         ],
@@ -6283,7 +5709,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -6453,14 +5879,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "hasUnpublishedChanges": {
-                      "type": "boolean"
-                    },
                     "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "republishedAt": {
                       "nullable": true,
                       "type": "string"
                     },
@@ -6479,9 +5898,7 @@
                     "cover",
                     "tags",
                     "translations",
-                    "hasUnpublishedChanges",
                     "publishedAt",
-                    "republishedAt",
                     "createdAt",
                     "updatedAt"
                   ],
@@ -6595,7 +6012,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -6765,14 +6182,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "hasUnpublishedChanges": {
-                      "type": "boolean"
-                    },
                     "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "republishedAt": {
                       "nullable": true,
                       "type": "string"
                     },
@@ -6791,9 +6201,7 @@
                     "cover",
                     "tags",
                     "translations",
-                    "hasUnpublishedChanges",
                     "publishedAt",
-                    "republishedAt",
                     "createdAt",
                     "updatedAt"
                   ],
@@ -7002,7 +6410,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -7172,14 +6580,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "hasUnpublishedChanges": {
-                      "type": "boolean"
-                    },
                     "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "republishedAt": {
                       "nullable": true,
                       "type": "string"
                     },
@@ -7188,6 +6589,9 @@
                     },
                     "updatedAt": {
                       "type": "string"
+                    },
+                    "revalidated": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -7198,11 +6602,10 @@
                     "cover",
                     "tags",
                     "translations",
-                    "hasUnpublishedChanges",
                     "publishedAt",
-                    "republishedAt",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "revalidated"
                   ],
                   "additionalProperties": false
                 }
@@ -7404,7 +6807,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -7574,14 +6977,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "hasUnpublishedChanges": {
-                      "type": "boolean"
-                    },
                     "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "republishedAt": {
                       "nullable": true,
                       "type": "string"
                     },
@@ -7603,9 +6999,7 @@
                     "cover",
                     "tags",
                     "translations",
-                    "hasUnpublishedChanges",
                     "publishedAt",
-                    "republishedAt",
                     "createdAt",
                     "updatedAt",
                     "revalidated"
@@ -7688,7 +7082,7 @@
                     "status": {
                       "type": "string",
                       "enum": [
-                        "draft",
+                        "hidden",
                         "published"
                       ]
                     },
@@ -7858,14 +7252,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "hasUnpublishedChanges": {
-                      "type": "boolean"
-                    },
                     "publishedAt": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "republishedAt": {
                       "nullable": true,
                       "type": "string"
                     },
@@ -7887,9 +7274,7 @@
                     "cover",
                     "tags",
                     "translations",
-                    "hasUnpublishedChanges",
                     "publishedAt",
-                    "republishedAt",
                     "createdAt",
                     "updatedAt",
                     "revalidated"

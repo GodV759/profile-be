@@ -85,34 +85,26 @@ describe('Content (e2e)', () => {
     await http().put('/admin/content/home/vi').set('Origin', ORIGIN).send(seed.home.vi).expect(401);
   });
 
-  it('lưu nháp không đổi trang công khai; đăng thì đổi và báo Next', async () => {
+  it('lưu thì trang công khai đổi ngay và báo Next', async () => {
     const intro = 'Đoạn giới thiệu mới';
-    const saved = await admin(http().put('/admin/content/home/vi')).send({ ...seed.home.vi, intro }).expect(200);
-    expect(saved.body.draft.intro).toBe(intro);
-    expect(saved.body.published.intro).toBe(seed.home.vi.intro);
-
-    const before = await http().get('/content/home?locale=vi').expect(200);
-    expect(before.body.content.intro).toBe(seed.home.vi.intro);
-
-    // Bản nháp xem được qua route xem trước, chỉ với X-Internal-Key.
-    await http().get('/content/home/preview?locale=vi').expect(403);
-    const preview = await http()
-      .get('/content/home/preview?locale=vi')
-      .set('X-Internal-Key', INTERNAL_KEY)
-      .expect(200);
-    expect(preview.body.content.intro).toBe(intro);
-    expect(preview.headers['cache-control']).toBe('no-store');
-
     next.received.length = 0;
-    const published = await admin(http().post('/admin/content/home/publish')).expect(200);
-    expect(published.body).toEqual({ publishedAt: expect.any(String), revalidated: true });
+    const saved = await admin(http().put('/admin/content/home/vi')).send({ ...seed.home.vi, intro }).expect(200);
+    expect(saved.body).toEqual({
+      content: { ...seed.home.vi, intro },
+      updatedAt: expect.any(String),
+      revalidated: true,
+    });
     expect(next.received).toEqual([{ secret: SECRET, body: { tags: ['content:home'] } }]);
 
     const after = await http().get('/content/home?locale=vi').expect(200);
     expect(after.body.content.intro).toBe(intro);
-    // Bản tiếng Anh cũng được đăng lại, không đổi nội dung.
+    expect(after.body.updatedAt).toBe(saved.body.updatedAt);
+    // Bản tiếng Anh không đổi.
     const en = await http().get('/content/home?locale=en').expect(200);
     expect(en.body.content.intro).toBe(seed.home.en.intro);
+    // Không còn route xem trước hay đăng.
+    await http().get('/content/home/preview?locale=vi').expect(404);
+    await admin(http().post('/admin/content/home/publish')).expect(404);
   });
 
   it('trả lỗi theo từng trường khi nội dung sai', async () => {
@@ -135,14 +127,14 @@ describe('Content (e2e)', () => {
   it('form admin nhận mọi locale của key', async () => {
     const res = await admin(http().get('/admin/content/profile')).expect(200);
     expect(res.body).toMatchObject({ key: 'profile', localized: false, locales: ['shared'] });
-    expect(res.body.entries.shared.published).toEqual(seed.profile.shared);
+    expect(res.body.entries.shared).toEqual({ content: seed.profile.shared, updatedAt: expect.any(String) });
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
   it('trả revalidated: false khi Next lỗi, và cho gọi lại sau', async () => {
     nextStatuses.push(500, 500, 500);
     next.received.length = 0;
-    const res = await admin(http().post('/admin/content/garage/publish')).expect(200);
+    const res = await admin(http().put('/admin/content/garage/en')).send(seed.garage.en).expect(200);
     expect(res.body.revalidated).toBe(false);
     expect(next.received).toHaveLength(3);
 

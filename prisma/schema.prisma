@@ -47,12 +47,9 @@ model SiteContent {
   key         String
   /// `en`, `vi`, hoặc `shared` cho key không theo ngôn ngữ.
   locale      String
-  /// Bản đang sửa trong trang quản trị.
-  draft       Json
-  /// Bản trang công khai đang hiển thị; null khi chưa đăng lần nào.
-  published   Json?
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+  /// Nội dung trang công khai đang hiển thị; lưu là lên trang ngay.
+  content   Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@id([key, locale])
   @@map("site_content")
@@ -96,7 +93,7 @@ model Media {
   processingStartedAt DateTime?   @map("processing_started_at") @db.Timestamptz(3)
   /// Bài ảnh đang dùng ảnh này; không xoá được ảnh khi còn bài dùng nó.
   photoItems          PhotoItem[]
-  /// Bài blog dùng ảnh này (ảnh bìa hoặc ảnh trong bài), bản nháp hay bản đã đăng.
+  /// Bài blog dùng ảnh này (ảnh bìa hoặc ảnh trong bài).
   postMedia           PostMedia[]
 
   @@index([status, createdAt])
@@ -104,8 +101,9 @@ model Media {
   @@map("media")
 }
 
+/// `hidden`: chưa hiện hay đã gỡ khỏi trang công khai (không có bản nháp riêng).
 enum PhotoPostStatus {
-  draft
+  hidden
   published
 
   @@map("photo_post_status")
@@ -114,7 +112,7 @@ enum PhotoPostStatus {
 /// Một bài trên trang Photos: một hoặc nhiều ảnh (tối đa 10) kèm chú thích.
 model PhotoPost {
   id          String          @id @default(cuid(2))
-  status      PhotoPostStatus @default(draft)
+  status      PhotoPostStatus @default(hidden)
   /// { en?: string, vi?: string }; được để trống một ngôn ngữ.
   caption     Json?
   location    String?
@@ -144,8 +142,9 @@ model PhotoItem {
   @@map("photo_items")
 }
 
+/// `hidden`: chưa hiện hay đã gỡ khỏi trang công khai (không có bản nháp riêng).
 enum PostStatus {
-  draft
+  hidden
   published
 
   @@map("post_status")
@@ -156,15 +155,11 @@ enum PostStatus {
 model Post {
   id            String            @id @default(cuid(2))
   slug          String            @unique
-  status        PostStatus        @default(draft)
+  status        PostStatus        @default(hidden)
   coverMediaId  String?           @map("cover_media_id")
   tags          String[]
-  /// Ảnh chụp lúc đăng: { coverMediaId, tags, translations: { en?: {...}, vi?: {...} } }.
-  published     Json?
-  /// Lần đăng đầu tiên.
+  /// Lần hiện đầu tiên; giữ nguyên khi gỡ rồi hiện lại.
   publishedAt   DateTime?         @map("published_at") @db.Timestamptz(3)
-  /// Lần đăng gần nhất (ngày sửa trong RSS, sitemap).
-  republishedAt DateTime?         @map("republished_at") @db.Timestamptz(3)
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   translations  PostTranslation[]

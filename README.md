@@ -50,23 +50,21 @@ Image chạy `node dist/main.js`; dịch vụ `migrate` dùng cùng image với 
 ## Endpoint hiện có
 
 - `POST /auth/sign-in`, `POST /auth/sign-out`, `GET /auth/me`: phiên admin bằng cookie `__Host-sid`.
-- `GET /content/{home,about,garage}?locale=en|vi`, `GET /content/profile`: nội dung đã đăng, cache 60 giây.
-- `GET /content/:key/preview`: bản nháp cho chế độ xem trước của Next, cần `X-Internal-Key`.
-- `GET /admin/content/:key`, `PUT /admin/content/:key/:locale`, `POST /admin/content/:key/publish`, `POST /admin/content/:key/revalidate`: trang quản trị.
+- `GET /content/{home,about,garage}?locale=en|vi`, `GET /content/profile`: nội dung trang, cache 60 giây.
+- `GET /admin/content/:key`, `PUT /admin/content/:key/:locale`, `POST /admin/content/:key/revalidate`: trang quản trị. Lưu là lên trang ngay (trả `revalidated`); `revalidate` để gọi lại Next khi lần báo trước bị lỗi.
 - `GET /admin/media`, `POST /admin/media/uploads`, `POST /admin/media/:id/complete`, `GET|PATCH|DELETE /admin/media/:id`, `POST /admin/media/:id/retry`: thư viện ảnh (xem bên dưới).
 - `GET /photos?locale=&cursor=&limit=`, `GET /photos/:id?locale=`: bài ảnh đã đăng, mới nhất trước, cache 60 giây.
 - `GET|POST /admin/photos`, `GET|PUT|DELETE /admin/photos/:id`, `POST /admin/photos/:id/publish|unpublish`: soạn bài ảnh (tối đa 10 ảnh, theo thứ tự trong `mediaIds`).
 - `GET /posts?locale=&cursor=&limit=`, `GET /posts/:slug?locale=`, `GET /posts/slugs`: bài blog đã đăng, cache 60 giây. Bài chưa có bản dịch ở `locale` trả bản còn lại kèm `fallback: true`; slug cũ của bài đã đăng trả `{ redirectTo: <slug mới> }`.
-- `GET /posts/:slug/preview?locale=`: bản nháp của bài cho chế độ xem trước, cần `X-Internal-Key`.
 - `GET|POST /admin/posts`, `GET|PUT|DELETE /admin/posts/:id`, `POST /admin/posts/:id/publish|unpublish`: soạn bài blog (xem bên dưới).
 - `GET /health` (sống), `GET /ready` (kết nối được database).
 
 ## Blog
 
 - Nội dung bài là JSON Tiptap, kiểm tra theo danh sách cho phép trong `src/posts/tiptap.ts` (đoạn, tiêu đề 2–3, danh sách, trích dẫn, code, đường kẻ, ảnh từ thư viện; link chỉ `http(s)`, `mailto:`, đường dẫn trong site hoặc `#`). Thuộc tính lạ bị bỏ.
-- Lưu chỉ sửa bản nháp (bảng `post_translations`). Đăng chụp bản nháp vào `posts.published`; trang công khai chỉ đọc bản chụp đó, nên sửa bài đã đăng không lên trang cho tới khi đăng lại (`hasUnpublishedChanges`).
+- Bài có hai trạng thái: `hidden` (đang ẩn) và `published` (đang hiện). Không có bản nháp riêng: lưu bài đang hiện thì trang công khai đổi ngay và báo Next (`revalidated` trong kết quả). Đăng và gỡ chỉ đổi trạng thái.
 - Slug đổi ngay khi lưu. Với bài đã từng đăng, slug cũ vào `post_slug_history` và trang Next chuyển hướng 308 sang slug mới.
-- `post_media` giữ các ảnh mà bản nháp hoặc bản đã đăng dùng, để không xoá được ảnh đang có trong bài.
+- `post_media` giữ các ảnh mà bài dùng (ảnh bìa và ảnh trong nội dung), để không xoá được ảnh đang có trong bài.
 
 ## Ảnh
 
@@ -83,4 +81,4 @@ Hai disk: `originals` (riêng tư) và `public` (các cỡ ảnh, `Cache-Control
 - `STORAGE_DRIVER=local`: thư mục `STORAGE_LOCAL_ROOT`. Nest nhận upload ở `PUT /storage/originals` và phục vụ ảnh ở `GET /files/media/:id/:width.webp`.
 - `STORAGE_DRIVER=s3`: Cloudflare R2. Bucket public gắn domain `MEDIA_PUBLIC_URL`; bucket originals cần CORS cho `PUT` từ `SITE_URL` (header `Content-Type`). Hai route trên trả 404.
 
-Nội dung trỏ tới ảnh qua các trường tên kết thúc bằng `MediaId` (`profile.avatarMediaId`, `home.song.coverMediaId`). Route công khai kèm dữ liệu các ảnh đó trong `media`; lưu nháp trỏ tới ảnh chưa `ready` bị từ chối; ảnh còn được dùng thì không xoá được.
+Nội dung trỏ tới ảnh qua các trường tên kết thúc bằng `MediaId` (`profile.avatarMediaId`, `home.song.coverMediaId`). Route công khai kèm dữ liệu các ảnh đó trong `media`; lưu nội dung trỏ tới ảnh chưa `ready` bị từ chối; ảnh còn được dùng thì không xoá được.

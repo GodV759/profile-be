@@ -92,11 +92,11 @@ describe('Photos (e2e)', () => {
     await http().post('/admin/photos').set('Origin', ORIGIN).send(body([])).expect(401);
   });
 
-  it('bản nháp không hiện; đăng thì hiện trên lưới, đúng thứ tự ảnh, và báo Next', async () => {
+  it('bài ẩn không hiện; đăng thì hiện trên lưới, đúng thứ tự ảnh, và báo Next', async () => {
     const [a, b] = [await readyMedia({ vi: 'Hồ Xuân Hương' }), await readyMedia()];
-    const draft = await admin(http().post('/admin/photos')).send(body([])).expect(201);
-    expect(draft.body).toMatchObject({ status: 'draft', publishedAt: null, items: [], takenAt: '2026-11-02' });
-    const id = draft.body.id as string;
+    const created = await admin(http().post('/admin/photos')).send(body([])).expect(201);
+    expect(created.body).toMatchObject({ status: 'hidden', publishedAt: null, items: [], takenAt: '2026-11-02' });
+    const id = created.body.id as string;
 
     // Chưa có ảnh thì chưa đăng được.
     const empty = await admin(http().post(`/admin/photos/${id}/publish`)).expect(400);
@@ -105,7 +105,7 @@ describe('Photos (e2e)', () => {
     next.received.length = 0;
     const saved = await admin(http().put(`/admin/photos/${id}`)).send(body([b, a])).expect(200);
     expect(saved.body.items.map((m: { id: string }) => m.id)).toEqual([b, a]);
-    expect(next.received).toEqual([]); // bản nháp: không cần báo Next
+    expect(next.received).toEqual([]); // bài đang ẩn: không cần báo Next
     await http().get(`/photos/${id}`).expect(404);
 
     const published = await admin(http().post(`/admin/photos/${id}/publish`)).expect(200);

@@ -75,15 +75,14 @@ const adminTranslation = z.object({ title: z.string(), excerpt: z.string(), cont
 export const adminPostSchema = z.object({
   id: z.string(),
   slug: z.string(),
-  status: z.enum(['draft', 'published']),
+  /** `hidden`: chưa hiện hay đã gỡ khỏi trang công khai. */
+  status: z.enum(['hidden', 'published']),
   coverMediaId: z.string().nullable(),
   cover: adminMediaSchema.nullable(),
   tags: z.array(z.string()),
   translations: z.object({ en: adminTranslation, vi: adminTranslation }),
-  /** Bản nháp khác bản trên trang (luôn false với bài chưa đăng). */
-  hasUnpublishedChanges: z.boolean(),
+  /** Lần hiện đầu tiên. */
   publishedAt: z.string().nullable(),
-  republishedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

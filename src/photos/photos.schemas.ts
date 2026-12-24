@@ -7,7 +7,7 @@ export const MAX_ITEMS = 10;
 
 const captionText = z.string().trim().max(2200, 'Tối đa 2200 ký tự');
 
-/** Bài ảnh như admin gửi lên. Bản nháp được có 0 ảnh; đăng thì cần ít nhất một. */
+/** Bài ảnh như admin gửi lên. Bài đang ẩn được có 0 ảnh; hiện lên trang thì cần ít nhất một. */
 export const savePhotoSchema = z.strictObject({
   caption: z.strictObject({ en: captionText.default(''), vi: captionText.default('') }),
   location: z.string().trim().max(120, 'Tối đa 120 ký tự').default(''),
@@ -53,7 +53,8 @@ export const publicPhotoSchema = z.object({ ...publicPostFields, items: z.array(
 
 export const adminPhotoSchema = z.object({
   id: z.string(),
-  status: z.enum(['draft', 'published']),
+  /** `hidden`: chưa hiện hay đã gỡ khỏi trang công khai. */
+  status: z.enum(['hidden', 'published']),
   caption: z.object({ en: z.string(), vi: z.string() }),
   location: z.string(),
   takenAt: z.string().nullable(),

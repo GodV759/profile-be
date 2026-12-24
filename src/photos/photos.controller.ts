@@ -62,7 +62,7 @@ export class PhotosController {
 export class AdminPhotosController {
   constructor(private readonly photos: PhotosService) {}
 
-  /** Mọi bài, cả bản nháp, mới tạo trước. */
+  /** Mọi bài, cả bài đang ẩn, mới tạo trước. */
   @Get()
   @ApiOkResponse({ standardSchema: adminPhotoPageSchema })
   list(@Query({ schema: adminListQuery }) query: { cursor?: string; limit: number }) {
