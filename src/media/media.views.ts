@@ -1,6 +1,6 @@
 import type { StorageDisk } from '@nestjs/storage';
 import type { Media } from '../generated/prisma/client.js';
-import type { Locale } from '../content/content.schemas.js';
+import { inLocale, type Locale } from '../common/locale.js';
 import { type AdminMedia, type PublicMedia, storedVariantsSchema, type StoredVariant } from './media.schemas.js';
 
 export function storedVariants(media: Pick<Media, 'variants'>): StoredVariant[] {
@@ -41,15 +41,13 @@ export function toAdminMedia(disk: StorageDisk, media: Media): AdminMedia {
 
 /** Alt ở ngôn ngữ được hỏi, không có thì ở ngôn ngữ còn lại. */
 export function toPublicMedia(disk: StorageDisk, media: Media, locale: Locale): PublicMedia {
-  const alt = altOf(media);
-  const other: Locale = locale === 'en' ? 'vi' : 'en';
   return {
     id: media.id,
     width: media.width ?? 0,
     height: media.height ?? 0,
     animated: media.animated,
     blurDataUrl: media.blurDataUrl,
-    alt: alt[locale] || alt[other],
+    alt: inLocale(altOf(media), locale),
     variants: variantsWithUrls(disk, media),
   };
 }

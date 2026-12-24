@@ -3,8 +3,10 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { ConfigService } from '@nestjs/config';
 import { detectContentType, InjectDisk, StorageDisk, StorageFileNotFoundError } from '@nestjs/storage';
 import type { Env } from '../config/env.js';
-import type { Locale } from '../content/content.schemas.js';
+import type { Locale } from '../common/locale.js';
 import type { Media } from '../generated/prisma/client.js';
+import { afterCursor, encodeCursor } from '../common/cursor.js';
+import { validationFailed } from '../common/validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RevalidateService } from '../revalidate/revalidate.service.js';
 import { MediaProcessor } from './media.processor.js';
@@ -43,11 +45,7 @@ export class MediaService {
    */
   async createUpload(input: CreateUpload) {
     if (input.contentLength > this.maxBytes) {
-      throw new BadRequestException({
-        statusCode: 400,
-        message: 'Validation failed',
-        errors: { contentLength: `Tối đa ${Math.floor(this.maxBytes / 1024 / 1024)} MB` },
-      });
+      throw validationFailed({ contentLength: `Tối đa ${Math.floor(this.maxBytes / 1024 / 1024)} MB` });
     }
     const originalKey = `uploads/${randomUUID()}`;
     const media = await this.prisma.media.create({
@@ -59,7 +57,7 @@ export class MediaService {
       expiresIn: UPLOAD_EXPIRES,
     });
     return {
-      media: this.admin(media),
+      media: this.toAdmin(media),
       upload: { ...upload, expiresAt: upload.expiresAt.toISOString() },
     };
   }
@@ -100,22 +98,26 @@ export class MediaService {
     });
     if (count === 0) throw new ConflictException('Ảnh này không còn chờ upload');
     this.processor.enqueue(id);
-    return this.admin(await this.find(id));
+    return this.toAdmin(await this.find(id));
   }
 
-  /** Mới nhất trước. `cursor` là id của ảnh cuối trang trước. */
+  /** Mới nhất trước. Con trỏ vẫn đúng khi ảnh cuối trang trước đã bị xoá (xem `common/cursor.ts`). */
   async list(cursor: string | undefined, limit: number) {
     const rows = await this.prisma.media.findMany({
+      where: afterCursor('createdAt', cursor),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    const items = rows.slice(0, limit).map((m) => this.admin(m));
-    return { items, nextCursor: rows.length > limit ? items[items.length - 1].id : null };
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      items: page.map((m) => this.toAdmin(m)),
+      nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt, last.id) : null,
+    };
   }
 
   async get(id: string): Promise<AdminMedia> {
-    return this.admin(await this.find(id));
+    return this.toAdmin(await this.find(id));
   }
 
   /** Sửa alt. Trang đang dùng ảnh được báo cập nhật qua tag `media`. */
@@ -124,7 +126,7 @@ export class MediaService {
     const alt = { ...(media.alt as Record<string, string> | null), ...input.alt };
     const updated = await this.prisma.media.update({ where: { id }, data: { alt } });
     await this.revalidator.revalidate([MEDIA_TAG]);
-    return this.admin(updated);
+    return this.toAdmin(updated);
   }
 
   /** Xử lý lại ảnh lỗi (ảnh gốc vẫn còn). */
@@ -136,7 +138,7 @@ export class MediaService {
       data: { status: 'processing', error: null, processingStartedAt: new Date() },
     });
     this.processor.enqueue(id);
-    return this.admin(await this.find(id));
+    return this.toAdmin(await this.find(id));
   }
 
   /** Không xoá ảnh mà nội dung (nháp hoặc đã đăng) còn dùng. */
@@ -162,7 +164,14 @@ export class MediaService {
   async publicViews(ids: readonly string[], locale: Locale): Promise<Record<string, PublicMedia>> {
     if (!ids.length) return {};
     const rows = await this.prisma.media.findMany({ where: { id: { in: [...ids] }, status: 'ready' } });
-    return Object.fromEntries(rows.map((m) => [m.id, toPublicMedia(this.publicDisk, m, locale)]));
+    return Object.fromEntries(rows.map((m) => [m.id, this.toPublic(m, locale)]));
+  }
+
+  /** Những ảnh `ids` (mọi trạng thái), dạng cho trang admin, theo id. */
+  async adminViews(ids: readonly string[]): Promise<Record<string, AdminMedia>> {
+    if (!ids.length) return {};
+    const rows = await this.prisma.media.findMany({ where: { id: { in: [...ids] } } });
+    return Object.fromEntries(rows.map((m) => [m.id, this.toAdmin(m)]));
   }
 
   /** Trong `ids`, những id không phải ảnh đã sẵn sàng. */
@@ -202,7 +211,16 @@ export class MediaService {
     return media;
   }
 
-  private admin(media: Media): AdminMedia {
+  /**
+   * Một ảnh dạng cho trang admin, từ bản ghi module khác đã đọc kèm (vd. `include: { media: true }`).
+   * Không truy vấn gì; URL các cỡ ảnh do media dựng.
+   */
+  toAdmin(media: Media): AdminMedia {
     return toAdminMedia(this.publicDisk, media);
+  }
+
+  /** Như `toAdmin`, dạng cho trang công khai: alt ở `locale`, không có thì ngôn ngữ còn lại. */
+  toPublic(media: Media, locale: Locale): PublicMedia {
+    return toPublicMedia(this.publicDisk, media, locale);
   }
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LOCALES, type Locale } from '../common/locale.js';
 
 const text = (max: number) => z.string().trim().min(1, 'Không được để trống').max(max, `Tối đa ${max} ký tự`);
 /**
@@ -51,8 +52,8 @@ export const profileSchema = z.strictObject({
   avatarMediaId: mediaId,
 });
 
-export const LOCALES = ['en', 'vi'] as const;
-export type Locale = (typeof LOCALES)[number];
+// Định nghĩa ở common; re-export để code của content import từ một chỗ.
+export { LOCALES, type Locale };
 /** Locale của key không theo ngôn ngữ. */
 export const SHARED = 'shared';
 

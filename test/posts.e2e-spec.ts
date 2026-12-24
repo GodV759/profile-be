@@ -3,6 +3,7 @@ import { PasswordHasher } from '@nestjs/authentication';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { vi as vitest } from 'vitest';
 import { fakeNext, type FakeNext } from './helpers/fake-next.js';
 import { createTestDatabase, type TestDatabase } from './helpers/test-database.js';
 
@@ -216,5 +217,35 @@ describe('Posts (e2e)', () => {
     // Xoá bài thì xoá được ảnh.
     await admin(http().delete(`/admin/posts/${withImage.body.id}`)).expect(204);
     await admin(http().delete(`/admin/media/${inline}`)).expect(204);
+  });
+
+  it('ảnh bị xoá giữa lúc kiểm tra và lúc ghi: 400, không ghi dở bài nào', async () => {
+    const { MediaService } = await import('../src/media/media.service.js');
+    // Bước kiểm tra thấy ảnh, nhưng ảnh không còn khi ghi.
+    const missing = vitest.spyOn(app.get(MediaService), 'missing').mockResolvedValue([]);
+    try {
+      const gone = 'goneimage0000000000000000';
+      const before = await prisma.post.count();
+      const created = await admin(http().post('/admin/posts'))
+        .send({ slug: 'anh-mat', translations: { vi: vi('Ảnh mất', doc({ type: 'image', attrs: { mediaId: gone } })) } })
+        .expect(400);
+      expect(created.body.errors).toEqual({ 'translations.vi.content': 'Ảnh không có hoặc chưa xử lý xong' });
+      expect(await prisma.post.count()).toBe(before);
+
+      const cover = await admin(http().post('/admin/posts')).send(body({ slug: 'bia-mat', coverMediaId: gone })).expect(400);
+      expect(cover.body.errors).toEqual({ coverMediaId: 'Ảnh không có hoặc chưa xử lý xong' });
+
+      // Sửa bài có sẵn: bản nháp giữ nguyên như trước.
+      missing.mockRestore();
+      const post = await admin(http().post('/admin/posts')).send(body({ slug: 'giu-nguyen' })).expect(201);
+      vitest.spyOn(app.get(MediaService), 'missing').mockResolvedValue([]);
+      await admin(http().put(`/admin/posts/${post.body.id}`))
+        .send({ slug: 'giu-nguyen', translations: { vi: vi('Đổi', doc({ type: 'image', attrs: { mediaId: gone } })) } })
+        .expect(400);
+      const after = await admin(http().get(`/admin/posts/${post.body.id}`)).expect(200);
+      expect(after.body.translations.vi.title).toBe('Đà Lạt mùa sương');
+    } finally {
+      vitest.restoreAllMocks();
+    }
   });
 });

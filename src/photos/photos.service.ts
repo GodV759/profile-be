@@ -1,11 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { afterCursor, encodeCursor } from '../common/cursor.js';
-import { InjectDisk, StorageDisk } from '@nestjs/storage';
-import type { Locale } from '../content/content.schemas.js';
+import { validationFailed as validation } from '../common/validation.js';
+import { inLocale, type Locale } from '../common/locale.js';
 import { Prisma, type Media, type PhotoPost } from '../generated/prisma/client.js';
 import { MediaService } from '../media/media.service.js';
-import { toAdminMedia, toPublicMedia } from '../media/media.views.js';
-import { PUBLIC } from '../media/storage.js';
+import { isForeignKeyViolation, isRecordNotFound } from '../prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RevalidateService } from '../revalidate/revalidate.service.js';
 import { type AdminPhoto, PHOTOS_TAG, photoTag, type PublicListQuery, type SavePhoto } from './photos.schemas.js';
@@ -27,7 +26,6 @@ export class PhotosService {
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
     private readonly revalidator: RevalidateService,
-    @InjectDisk(PUBLIC) private readonly disk: StorageDisk,
   ) {}
 
   // ---- Trang công khai ----
@@ -52,7 +50,7 @@ export class PhotosService {
       items: page.map((post) => ({
         ...this.publicFields(post, locale),
         count: post._count.items,
-        cover: toPublicMedia(this.disk, post.items[0].media, locale),
+        cover: this.media.toPublic(post.items[0].media, locale),
       })),
       nextCursor: rows.length > limit && last ? encodeCursor(last.publishedAt!, last.id) : null,
       total,
@@ -65,14 +63,14 @@ export class PhotosService {
       include: WITH_ITEMS,
     });
     if (!post) throw new NotFoundException('Không có bài này');
-    return { ...this.publicFields(post, locale), items: post.items.map((i) => toPublicMedia(this.disk, i.media, locale)) };
+    return { ...this.publicFields(post, locale), items: post.items.map((i) => this.media.toPublic(i.media, locale)) };
   }
 
   private publicFields(post: PhotoPost, locale: Locale) {
     const caption = captionOf(post);
     return {
       id: post.id,
-      caption: caption[locale] || caption[locale === 'en' ? 'vi' : 'en'],
+      caption: inLocale(caption, locale),
       location: post.location ?? '',
       takenAt: dateOnly(post.takenAt),
       publishedAt: post.publishedAt!.toISOString(),
@@ -163,10 +161,10 @@ export class PhotosService {
       });
     } catch (error) {
       // Ảnh bị xoá giữa lúc kiểm tra và lúc ghi.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+      if (isForeignKeyViolation(error)) {
         throw validation({ mediaIds: 'Có ảnh không còn trong thư viện' });
       }
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      if (isRecordNotFound(error)) {
         throw new NotFoundException('Không có bài này');
       }
       throw error;
@@ -198,11 +196,7 @@ export class PhotosService {
       publishedAt: post.publishedAt?.toISOString() ?? null,
       createdAt: post.createdAt.toISOString(),
       updatedAt: post.updatedAt.toISOString(),
-      items: post.items.map((i) => toAdminMedia(this.disk, i.media)),
+      items: post.items.map((i) => this.media.toAdmin(i.media)),
     };
   }
-}
-
-function validation(errors: Record<string, string>) {
-  return new BadRequestException({ statusCode: 400, message: 'Validation failed', errors });
 }

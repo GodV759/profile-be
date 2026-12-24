@@ -20,9 +20,13 @@ export function validationErrors(issues: Issues): Record<string, string> {
   return errors;
 }
 
+/** 400 theo quy ước API, cho lỗi mà service tự phát hiện (ảnh không có, con trỏ hỏng...). */
+export function validationFailed(errors: Record<string, string>): BadRequestException {
+  return new BadRequestException({ statusCode: 400, message: 'Validation failed', errors });
+}
+
 export function createValidationPipe() {
   return new StandardSchemaValidationPipe({
-    exceptionFactory: (issues) =>
-      new BadRequestException({ statusCode: 400, message: 'Validation failed', errors: validationErrors(issues) }),
+    exceptionFactory: (issues) => validationFailed(validationErrors(issues)),
   });
 }

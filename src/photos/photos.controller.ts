@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import { PublicCache } from '../common/cache-control.js';
 import { apiErrorSchema } from '../common/openapi-schemas.js';
-import { LOCALES, type Locale } from '../content/content.schemas.js';
+import { LOCALES, type Locale } from '../common/locale.js';
 import {
   adminListQuery,
   adminPhotoPageSchema,

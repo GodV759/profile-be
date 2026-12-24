@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
-import { validationErrors } from '../common/validation.js';
+import { fallbackOrder } from '../common/locale.js';
+import { validationErrors, validationFailed } from '../common/validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MediaService } from '../media/media.service.js';
 import type { PublicMedia } from '../media/media.schemas.js';
@@ -11,7 +12,6 @@ import {
   type ContentOf,
   contentTag,
   isContentKey,
-  LOCALES,
   type Locale,
   localesOf,
   mediaRefs,
@@ -75,11 +75,7 @@ export class ContentService {
     if (!localesOf(k).includes(locale)) throw new NotFoundException(`"${k}" không có locale "${locale}"`);
     const parsed = CONTENT[k].schema.safeParse(body);
     if (!parsed.success) {
-      throw new BadRequestException({
-        statusCode: 400,
-        message: 'Validation failed',
-        errors: validationErrors(parsed.error.issues),
-      });
+      throw validationFailed(validationErrors(parsed.error.issues));
     }
     const missing = new Set(await this.media.missing(mediaRefs(parsed.data).map((r) => r.id)));
     if (missing.size) {
@@ -88,7 +84,7 @@ export class ContentService {
           .filter((r) => missing.has(r.id))
           .map((r) => [r.path, 'Ảnh không có hoặc chưa xử lý xong']),
       );
-      throw new BadRequestException({ statusCode: 400, message: 'Validation failed', errors });
+      throw validationFailed(errors);
     }
     const draft = parsed.data as Prisma.InputJsonValue;
     const row = await this.prisma.siteContent.upsert({
@@ -127,7 +123,7 @@ export class ContentService {
   }
 
   private async read<K extends ContentKey>(key: K, locale: Locale, column: 'draft' | 'published') {
-    const order = CONTENT[key].localized ? [locale, ...LOCALES.filter((l) => l !== locale)] : [SHARED];
+    const order = CONTENT[key].localized ? fallbackOrder(locale) : [SHARED];
     const rows = await this.prisma.siteContent.findMany({ where: { key } });
     for (const wanted of order) {
       const row = rows.find((r) => r.locale === wanted);

@@ -247,6 +247,28 @@ describe('Media (e2e)', () => {
     });
   });
 
+  it('phân trang thư viện vẫn đúng khi ảnh ở con trỏ bị xoá', async () => {
+    const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const prisma = app.get(PrismaService);
+    // Mới hơn mọi ảnh khác trong file: đứng đầu danh sách.
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const m = await prisma.media.create({
+        data: { filename: `page-${i}.png`, mime: 'image/png', bytes: 1, createdAt: new Date(Date.UTC(2099, 0, 5 - i)) },
+      });
+      ids.push(m.id);
+    }
+    const first = await admin(http().get('/admin/media?limit=2')).expect(200);
+    expect(first.body.items.map((m: { id: string }) => m.id)).toEqual(ids.slice(0, 2));
+    // Một tab khác (hay việc dọn upload bỏ dở) xoá đúng ảnh ở con trỏ.
+    await prisma.media.delete({ where: { id: ids[1] } });
+    const second = await admin(http().get(`/admin/media?limit=2&cursor=${first.body.nextCursor}`)).expect(200);
+    expect(second.body.items.map((m: { id: string }) => m.id)).toEqual(ids.slice(2, 4));
+
+    await admin(http().get('/admin/media?cursor=khong-hop-le')).expect(400);
+    await prisma.media.deleteMany({ where: { id: { in: ids } } });
+  });
+
   it('chỉ phục vụ đúng dạng đường dẫn của các cỡ ảnh', async () => {
     await http().get('/files/media/abc/..%2F..%2Fsecret.webp').expect(404);
     await http().get('/files/media/abc/640.png').expect(404);

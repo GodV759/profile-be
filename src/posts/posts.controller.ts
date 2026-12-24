@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { PublicCache } from '../common/cache-control.js';
 import { InternalKeyGuard } from '../common/internal-key.guard.js';
 import { apiErrorSchema } from '../common/openapi-schemas.js';
-import { LOCALES, type Locale } from '../content/content.schemas.js';
+import { LOCALES, type Locale } from '../common/locale.js';
 import {
   adminPostPageSchema,
   adminPostSchema,

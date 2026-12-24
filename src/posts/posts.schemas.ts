@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LOCALES } from '../content/content.schemas.js';
+import { LOCALES } from '../common/locale.js';
 import { adminMediaSchema, publicMediaSchema } from '../media/media.schemas.js';
 import { SLUG_MAX, SLUG_PATTERN } from './slug.js';
 import { tiptapDocSchema } from './tiptap.js';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LOCALES } from '../content/content.schemas.js';
+import { LOCALES } from '../common/locale.js';
 import { adminMediaSchema, publicMediaSchema } from '../media/media.schemas.js';
 
 /** Ảnh tối đa trong một bài. */

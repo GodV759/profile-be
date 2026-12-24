@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { validationFailed } from './validation.js';
 
 /** Con trỏ phân trang: thời điểm và id của dòng cuối trang trước, mã hoá base64url. */
 export function encodeCursor(at: Date, id: string): string {
@@ -9,7 +9,7 @@ export function decodeCursor(cursor: string): { at: Date; id: string } {
   const [iso, id] = Buffer.from(cursor, 'base64url').toString().split('|');
   const at = new Date(iso ?? '');
   if (!id || Number.isNaN(at.getTime())) {
-    throw new BadRequestException({ statusCode: 400, message: 'Validation failed', errors: { cursor: 'Không hợp lệ' } });
+    throw validationFailed({ cursor: 'Không hợp lệ' });
   }
   return { at, id };
 }

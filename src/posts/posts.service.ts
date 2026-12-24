@@ -1,62 +1,32 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectDisk, StorageDisk } from '@nestjs/storage';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { afterCursor, encodeCursor } from '../common/cursor.js';
-import { LOCALES, type Locale } from '../content/content.schemas.js';
-import { Prisma, type Post, type PostTranslation } from '../generated/prisma/client.js';
+import { validationFailed } from '../common/validation.js';
+import { LOCALES, type Locale } from '../common/locale.js';
+import { Prisma, type Post } from '../generated/prisma/client.js';
 import { MediaService } from '../media/media.service.js';
-import { toAdminMedia } from '../media/media.views.js';
-import { PUBLIC } from '../media/storage.js';
+import { isForeignKeyViolation, isUniqueViolation } from '../prisma/prisma-errors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RevalidateService } from '../revalidate/revalidate.service.js';
+import { draftOf, mediaOf, pick, type PostRow, publishedOf, sameVersion, type Snapshot } from './post-version.js';
 import { type AdminPost, POSTS_TAG, postTag, type PublicListQuery, type SavePost } from './posts.schemas.js';
 import { slugCandidates, slugify } from './slug.js';
-import { imageIds, readingTime, type TiptapDoc } from './tiptap.js';
-
-type Version = { title: string; excerpt: string; content: TiptapDoc; readingTime: number };
-/** Một phiên bản của bài: bản nháp (từ các bảng) hay bản đã đăng (`posts.published`). */
-type Snapshot = { coverMediaId: string | null; tags: string[]; translations: Partial<Record<Locale, Version>> };
-type PostRow = Post & { translations: PostTranslation[] };
+import { imageIds } from './tiptap.js';
 
 const WITH_TRANSLATIONS = { translations: true } as const;
+const MEDIA_MISSING = 'Ảnh không có hoặc chưa xử lý xong';
 
-function draftOf(post: PostRow): Snapshot {
-  const translations: Snapshot['translations'] = {};
+/** Ảnh mà bài gửi lên trỏ tới, kèm trường để báo lỗi. */
+function mediaRefs(input: SavePost): { path: string; id: string }[] {
+  const refs: { path: string; id: string }[] = [];
+  if (input.coverMediaId) refs.push({ path: 'coverMediaId', id: input.coverMediaId });
   for (const locale of LOCALES) {
-    const t = post.translations.find((x) => x.locale === locale);
-    if (!t) continue;
-    const content = t.content as TiptapDoc;
-    translations[locale] = { title: t.title, excerpt: t.excerpt, content, readingTime: readingTime(content) };
+    const t = input.translations[locale];
+    for (const id of t ? imageIds(t.content) : []) refs.push({ path: `translations.${locale}.content`, id });
   }
-  return { coverMediaId: post.coverMediaId, tags: post.tags, translations };
+  return refs;
 }
 
-const publishedOf = (post: Post) => post.published as Snapshot | null;
-
-/** JSON với key đã sắp xếp: `jsonb` của Postgres không giữ thứ tự key. */
-function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_, v: unknown) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  );
-}
-
-/** Mọi ảnh một phiên bản dùng: bìa và ảnh trong nội dung. */
-function mediaOf(snapshot: Snapshot | null): string[] {
-  if (!snapshot) return [];
-  const ids = Object.values(snapshot.translations).flatMap((t) => imageIds(t.content));
-  return [...new Set([...(snapshot.coverMediaId ? [snapshot.coverMediaId] : []), ...ids])];
-}
-
-/** Bản ở `locale`, không có thì ngôn ngữ còn lại. */
-function pick(snapshot: Snapshot, locale: Locale) {
-  const shown = snapshot.translations[locale] ? locale : LOCALES.find((l) => snapshot.translations[l])!;
-  return { shown, version: snapshot.translations[shown]!, locales: LOCALES.filter((l) => snapshot.translations[l]) };
-}
-
-function validation(errors: Record<string, string>) {
-  return new BadRequestException({ statusCode: 400, message: 'Validation failed', errors });
-}
+const slugTaken = (slug: string) => new ConflictException(`Slug "${slug}" đã có bài khác dùng`);
 
 @Injectable()
 export class PostsService {
@@ -64,7 +34,6 @@ export class PostsService {
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
     private readonly revalidator: RevalidateService,
-    @InjectDisk(PUBLIC) private readonly disk: StorageDisk,
   ) {}
 
   // ---- Trang công khai ----
@@ -134,8 +103,7 @@ export class PostsService {
 
   private async detail(post: Post, snapshot: Snapshot, locale: Locale) {
     const { version, shown } = pick(snapshot, locale);
-    const ids = [...new Set([...(snapshot.coverMediaId ? [snapshot.coverMediaId] : []), ...imageIds(version.content)])];
-    const media = await this.media.publicViews(ids, shown);
+    const media = await this.media.publicViews(mediaOf(snapshot, shown), shown);
     return { ...this.summary(post, snapshot, locale, media), content: version.content, media };
   }
 
@@ -162,31 +130,31 @@ export class PostsService {
 
   /** Bài nháp mới. Slug tạo từ tiêu đề nếu không gửi kèm. */
   async create(input: SavePost): Promise<AdminPost> {
-    await this.checkMedia(input);
+    const refs = await this.checkMedia(input);
     const title = (input.translations.en ?? input.translations.vi)!.title;
     const candidates = input.slug ? [input.slug] : slugCandidates(slugify(title));
     for (const slug of candidates) {
       if (!(await this.slugFree(slug, null))) {
-        if (input.slug) throw new ConflictException(`Slug "${slug}" đã có bài khác dùng`);
+        if (input.slug) throw slugTaken(slug);
         continue;
       }
       try {
-        const post = await this.prisma.$transaction(async (tx) => {
+        const id = await this.prisma.$transaction(async (tx) => {
           const created = await tx.post.create({
             data: { slug, coverMediaId: input.coverMediaId, tags: input.tags },
           });
           await this.writeDrafts(tx, created.id, input);
-          return tx.post.findUniqueOrThrow({ where: { id: created.id }, include: WITH_TRANSLATIONS });
+          await this.syncMedia(tx, created.id);
+          return created.id;
         });
-        await this.syncMedia(post.id);
-        return this.get(post.id);
+        return this.get(id);
       } catch (error) {
         // Một bài khác vừa lấy slug này: thử slug kế tiếp (hoặc báo trùng nếu admin tự đặt).
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          if (input.slug) throw new ConflictException(`Slug "${slug}" đã có bài khác dùng`);
+        if (isUniqueViolation(error)) {
+          if (input.slug) throw slugTaken(slug);
           continue;
         }
-        throw error;
+        throw await this.writeError(error, refs);
       }
     }
     throw new ConflictException('Không tìm được slug trống');
@@ -198,12 +166,10 @@ export class PostsService {
    */
   async update(id: string, input: SavePost): Promise<AdminPost> {
     const post = await this.find(id);
-    await this.checkMedia(input);
+    const refs = await this.checkMedia(input);
     const slug = input.slug ?? post.slug;
     const slugChanged = slug !== post.slug;
-    if (slugChanged && !(await this.slugFree(slug, id))) {
-      throw new ConflictException(`Slug "${slug}" đã có bài khác dùng`);
-    }
+    if (slugChanged && !(await this.slugFree(slug, id))) throw slugTaken(slug);
     try {
       await this.prisma.$transaction(async (tx) => {
         if (slugChanged) {
@@ -219,14 +185,12 @@ export class PostsService {
         }
         await tx.post.update({ where: { id }, data: { slug, coverMediaId: input.coverMediaId, tags: input.tags } });
         await this.writeDrafts(tx, id, input);
+        await this.syncMedia(tx, id);
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException(`Slug "${slug}" đã có bài khác dùng`);
-      }
-      throw error;
+      if (isUniqueViolation(error)) throw slugTaken(slug);
+      throw await this.writeError(error, refs);
     }
-    await this.syncMedia(id);
     if (slugChanged && post.status === 'published') {
       await this.revalidator.revalidate([POSTS_TAG, postTag(post.slug), postTag(slug)]);
     }
@@ -238,16 +202,20 @@ export class PostsService {
     const post = await this.find(id);
     const snapshot = draftOf(post);
     const now = new Date();
-    await this.prisma.post.update({
-      where: { id },
-      data: {
-        status: 'published',
-        published: snapshot as unknown as Prisma.InputJsonValue,
-        publishedAt: post.publishedAt ?? now,
-        republishedAt: now,
-      },
+    // Bản nháp chỉ trỏ tới ảnh có trong post_media, nên đăng không thêm ảnh mới;
+    // đồng bộ cùng lúc để bản đã đăng cũ không còn giữ ảnh.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.post.update({
+        where: { id },
+        data: {
+          status: 'published',
+          published: snapshot as unknown as Prisma.InputJsonValue,
+          publishedAt: post.publishedAt ?? now,
+          republishedAt: now,
+        },
+      });
+      await this.syncMedia(tx, id);
     });
-    await this.syncMedia(id);
     const revalidated = await this.revalidator.revalidate([POSTS_TAG, postTag(post.slug)]);
     return { ...(await this.get(id)), revalidated };
   }
@@ -291,28 +259,39 @@ export class PostsService {
     }
   }
 
-  /** `post_media` = ảnh của bản nháp và của bản đã đăng: ảnh nào còn dùng thì không xoá được. */
-  private async syncMedia(postId: string) {
-    const post = await this.find(postId);
+  /**
+   * `post_media` = ảnh của bản nháp và của bản đã đăng: ảnh nào còn dùng thì không xoá được.
+   * Chạy trong transaction ghi bài, để hai thứ không bao giờ lệch nhau.
+   */
+  private async syncMedia(tx: Prisma.TransactionClient, postId: string) {
+    const post = await tx.post.findUniqueOrThrow({ where: { id: postId }, include: WITH_TRANSLATIONS });
     const ids = [...new Set([...mediaOf(draftOf(post)), ...mediaOf(publishedOf(post))])];
-    await this.prisma.$transaction([
-      this.prisma.postMedia.deleteMany({ where: { postId } }),
-      this.prisma.postMedia.createMany({ data: ids.map((mediaId) => ({ postId, mediaId })) }),
-    ]);
+    await tx.postMedia.deleteMany({ where: { postId } });
+    if (ids.length) await tx.postMedia.createMany({ data: ids.map((mediaId) => ({ postId, mediaId })) });
   }
 
+  /** Mọi ảnh bài trỏ tới phải là ảnh đã sẵn sàng; lỗi gắn vào trường dùng ảnh đó. */
   private async checkMedia(input: SavePost) {
-    const refs: { path: string; id: string }[] = [];
-    if (input.coverMediaId) refs.push({ path: 'coverMediaId', id: input.coverMediaId });
-    for (const locale of LOCALES) {
-      const t = input.translations[locale];
-      for (const id of t ? imageIds(t.content) : []) refs.push({ path: `translations.${locale}.content`, id });
-    }
-    const missing = new Set(await this.media.missing(refs.map((r) => r.id)));
-    if (!missing.size) return;
+    const refs = mediaRefs(input);
+    const missing = await this.media.missing(refs.map((r) => r.id));
+    if (missing.length) throw this.mediaMissing(refs, missing);
+    return refs;
+  }
+
+  private mediaMissing(refs: { path: string; id: string }[], missing: readonly string[]) {
     const errors: Record<string, string> = {};
-    for (const r of refs) if (missing.has(r.id)) errors[r.path] ??= 'Ảnh không có hoặc chưa xử lý xong';
-    throw validation(errors);
+    for (const r of refs) if (missing.includes(r.id)) errors[r.path] ??= MEDIA_MISSING;
+    return validationFailed(errors);
+  }
+
+  /**
+   * Lỗi khi ghi bài. Khoá ngoại của `post_media` hỏng nghĩa là có ảnh bị xoá sau khi
+   * `checkMedia` đã kiểm tra: kiểm tra lại để báo đúng trường (không tìm ra thì báo mọi ảnh).
+   */
+  private async writeError(error: unknown, refs: { path: string; id: string }[]) {
+    if (!isForeignKeyViolation(error)) return error;
+    const missing = await this.media.missing(refs.map((r) => r.id));
+    return this.mediaMissing(refs, missing.length ? missing : refs.map((r) => r.id));
   }
 
   private async find(id: string): Promise<PostRow> {
@@ -323,11 +302,10 @@ export class PostsService {
 
   private async admin(posts: PostRow[]): Promise<AdminPost[]> {
     const coverIds = posts.flatMap((p) => p.coverMediaId ?? []);
-    const covers = coverIds.length ? await this.prisma.media.findMany({ where: { id: { in: coverIds } } }) : [];
+    const covers = await this.media.adminViews(coverIds);
     return posts.map((post) => {
       const draft = draftOf(post);
       const published = publishedOf(post);
-      const cover = covers.find((m) => m.id === post.coverMediaId);
       const translation = (l: Locale) => {
         const t = post.translations.find((x) => x.locale === l);
         return t ? { title: t.title, excerpt: t.excerpt, content: t.content } : null;
@@ -337,10 +315,10 @@ export class PostsService {
         slug: post.slug,
         status: post.status,
         coverMediaId: post.coverMediaId,
-        cover: cover ? toAdminMedia(this.disk, cover) : null,
+        cover: (post.coverMediaId && covers[post.coverMediaId]) || null,
         tags: post.tags,
         translations: { en: translation('en'), vi: translation('vi') },
-        hasUnpublishedChanges: post.status === 'published' && stableJson(draft) !== stableJson(published),
+        hasUnpublishedChanges: post.status === 'published' && !sameVersion(draft, published),
         publishedAt: post.publishedAt?.toISOString() ?? null,
         republishedAt: post.republishedAt?.toISOString() ?? null,
         createdAt: post.createdAt.toISOString(),
